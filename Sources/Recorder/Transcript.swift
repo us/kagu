@@ -44,6 +44,8 @@ enum Transcript {
         }
     }
 
+    /// What ends a sentence, in every language Kagu lists.
+    static let sentenceEnds = ".?!…。？！؟"
     /// Only English "language" fillers: `er` or `mm` are real words in other languages.
     private static let fillers: Set<String> = ["um", "umm", "uh", "uhm", "hmm", "mhm"]
     /// What a listener says while the other side talks.
@@ -52,16 +54,20 @@ enum Transcript {
     private static let joinGap = 3.0  // seconds of silence that start a new paragraph
     private static let paragraphLimit = 450  // characters; a longer paragraph starts a new one at the next segment
 
-    static func merge(_ tracks: [Track], language: String) -> (lines: [Line], struck: Struck) {
+    /// `detected` is the language Whisper heard in each track; it counts when `language` is "auto".
+    static func merge(_ tracks: [Track], language: String, detected: [String?] = []) -> (lines: [Line], struck: Struck) {
         let locale = Locale(identifier: language == "auto" ? "en" : language)
         var struck = Struck()
         // What tidying took out of each kept segment; it is only counted if the segment itself stays.
         var kept: [(speaker: String, segment: Segment, struck: Struck)] = []
-        for track in tracks {
+        var english: Set<String> = []  // the speakers the English word lists are for: "um" is a real word in German
+        for (i, track) in tracks.enumerated() {
+            let spoken = language == "auto" && detected.indices.contains(i) ? detected[i] ?? language : language
+            if spoken == "en" || spoken == "auto" { english.insert(track.speaker) }
             var previous = ""
             for segment in track.segments {
                 var own = Struck()
-                let text = tidy(segment, language: language, locale: locale, struck: &own)
+                let text = tidy(segment, language: language, locale: locale, english: english.contains(track.speaker), struck: &own)
                 // The same longer sentence twice in a row is a loop, not speech.
                 let duplicate = text.split(separator: " ").count >= 4 && text.lowercased() == previous
                 previous = text.lowercased()
@@ -80,11 +86,11 @@ enum Transcript {
         }
         if tracks.count == 2 { struck.echoOf = tracks[1].speaker }
         items.sort { $0.segment.start < $1.segment.start }
-        if language == "en" || language == "auto" {
+        if !english.isEmpty {
             // "Yeah" or "mm-hmm" said while the other side talks is listening, not a turn; kept, it cuts their paragraph up.
             let short = Set(items.indices.filter { i in
                 let words = items[i].segment.text.split(whereSeparator: \.isWhitespace).map { normal(String($0)) }
-                return words.count <= 3 && words.allSatisfy(backchannels.contains)
+                return english.contains(items[i].speaker) && words.count <= 3 && words.allSatisfy(backchannels.contains)
             })
             // Only a real turn of the other side can hold one: both saying "okay" or "yeah" at once, neither is dropped.
             let listening = short.filter { i in
@@ -176,17 +182,17 @@ enum Transcript {
     /// Removes fillers, immediate repeats and text Whisper makes up over silence; then fixes the capital and the full stop.
     static func tidy(_ segment: Segment, language: String, locale: Locale) -> String {
         var struck = Struck()
-        return tidy(segment, language: language, locale: locale, struck: &struck)
+        return tidy(segment, language: language, locale: locale, english: language == "en" || language == "auto", struck: &struck)
     }
 
-    static func tidy(_ segment: Segment, language: String, locale: Locale, struck: inout Struck) -> String {
+    static func tidy(_ segment: Segment, language: String, locale: Locale, english: Bool, struck: inout Struck) -> String {
         var words = segment.text.split(whereSeparator: \.isWhitespace).map(String.init)
         let plain = words.map(normal).joined(separator: " ")
         if segment.end - segment.start > 20, silenceInventions.contains(plain) {
             struck.inventions.append(segment)
             return ""
         }
-        if language == "en" || language == "auto" {
+        if english {
             let count = words.count
             words.removeAll { fillers.contains(normal($0)) }
             struck.fillers += count - words.count
@@ -209,7 +215,7 @@ enum Transcript {
         var text = paragraph
         if language != "auto" { text = text.prefix(1).uppercased(with: locale) + text.dropFirst() }  // "iyi" needs the Turkish rule
         if let last = text.last, ",;:".contains(last) { text.removeLast() }
-        if let last = text.last, !".?!…".contains(last) { text += "." }
+        if let last = text.last, !sentenceEnds.contains(last) { text += "." }
         return text
     }
 

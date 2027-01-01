@@ -503,9 +503,10 @@ struct ContentView: View {
         renaming = nil
         guard draft != name else { return }
         guard library.items.filter({ $0.folder == name }).allSatisfy(canChange) else { return model.show("Wait until saving or the transcript is finished, then rename the folder.") }
+        let chosen = selectedItem  // read first: the rename gives the items their new place at once
         if let new = library.renameFolder(name, to: draft) {
             if scope == .folder(name) { scope = .folder(new) }
-            if let item = selectedItem, item.folder == name { selection = library.directory(new).appending(path: item.url.lastPathComponent) }
+            if let item = chosen, item.folder == name { selection = library.directory(new).appending(path: item.url.lastPathComponent) }
         } else if case let clean = Library.cleanName(draft), !clean.isEmpty, clean != name {  // an emptied or unchanged name keeps the old one
             model.tell(FileManager.default.fileExists(atPath: library.folder.appending(path: clean).path)
                 ? "A folder called \(clean) already exists. Choose another name." : "A folder cannot be called \(clean). Choose another name.")
