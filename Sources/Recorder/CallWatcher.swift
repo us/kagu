@@ -42,6 +42,7 @@ struct CallOffer {
 
 /// Notices a call (an app that asks, see `Calls.asks`, holding a mic for 4 s) and asks to record it.
 /// When the call ends during a recording it asks to stop, and stops and saves by itself 2 minutes later.
+/// A recording that began 5 minutes or more before the call is of something else (people in a room): it goes on.
 @MainActor
 final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
     /// The name of an app as `Calls.app` gives it, as the banner, the recording's tag and Settings show it ("Zoom", "Google Chrome").
@@ -58,6 +59,8 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
     /// (one back by then is the same call, see `endedAt`): Kagu stays open meanwhile.
     var isInCall: Bool { seenSince != nil || call != nil || endedAt.map { Date().timeIntervalSince($0) < 60 } == true }
     private var seenSince: Date?
+    /// When the app of the last call took the mic.
+    private var callSince = Date.distantPast
     private var goneSince: Date?
     /// When the last call ended: one back within a minute (a mute, a dropped line) is the same call, not asked again.
     private var endedAt: Date?
@@ -67,6 +70,9 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
     private var autoStop: Task<Void, Never>?
 
     nonisolated private static let startID = "call-start", endID = "call-end"
+
+    /// Record is often pressed a little before joining; much earlier, the recording is not of this call.
+    nonisolated static func isOfCall(recordingFrom started: Date, callFrom call: Date) -> Bool { call.timeIntervalSince(started) < 300 }
 
     init(model: Recorder) {
         self.model = model
@@ -111,6 +117,7 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
 
         if call == nil, let app, let seenSince, now.timeIntervalSince(seenSince) >= 4 {
             call = app
+            callSince = seenSince
             offer.callStarted(sameCall: endedAt.map { now.timeIntervalSince($0) < 60 } ?? false)
             autoStop?.cancel()
             remove(Self.endID)
@@ -125,7 +132,10 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
         }
         if model.state == .recording { offer.recording() }
         if let call {
-            if model.state == .recording { recordingInCall = model.started; model.callApp = call }
+            if model.state == .recording, let started = model.started {
+                if Self.isOfCall(recordingFrom: started, callFrom: callSince) { recordingInCall = started }
+                model.callApp = call
+            }
             if let ask = offer.next(onMic: app != nil, idle: model.state == .idle) {
                 post(Self.startID, title: "Call in \(call)", body: ask == .call ? "Record it with Kagu?" : "Kagu has stopped recording this call. Record the rest?")
             }
@@ -139,7 +149,12 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func ended() {
-        guard model.state == .recording, let started = model.started, recordingInCall == started, !model.keepGoing else { return }
+        guard model.state == .recording, let started = model.started, !model.keepGoing else { return }
+        guard recordingInCall == started else {
+            guard !Self.isOfCall(recordingFrom: started, callFrom: callSince) else { return }
+            model.keepGoing = true  // also holds the headset stop
+            return post(Self.endID, title: "Call ended", body: "Kagu keeps recording, because you started it well before this call.")
+        }
         post(Self.endID, title: "Call ended", body: model.headset.freeLooks > 0
             ? "Kagu saves the recording in about 15 seconds and lets go of the headset mic."
             : "Kagu stops and saves the recording in 2 minutes.")
