@@ -358,7 +358,7 @@ final class Transcriber {
                 }
             }
             let now = job.following(places[job.id] ?? job.source)  // the recording may have been renamed or moved meanwhile
-            let (lines, struck) = Transcript.merge(zip(now.tracks, results).map { ($0.speaker, $1) }, language: language)
+            let (lines, struck) = Transcript.merge(zip(now.tracks, results).map { ($0.speaker, $1.segments) }, language: language, detected: results.map(\.language))
             let text = Transcript.render(lines, struck: struck, title: now.title, model: model.name, language: language, date: Date())
             // The recording may have been moved or renamed meanwhile (for example by a second copy of the app);
             // a transcript at the old place would be hidden from it.

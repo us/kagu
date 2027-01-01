@@ -4,14 +4,16 @@ import Synchronization
 
 /// The loudness outline of a recording, `count` values from 0 to 1, for the player.
 enum Waveform {
-    private static let cache = Mutex<[URL: [Float]]>([:])
+    private static let cache = Mutex<[URL: (modified: Date?, peaks: [Float])]>([:])
 
     static func peaks(url: URL, count: Int = 96) async -> [Float] {
-        if let hit = cache.withLock({ $0[url] }) { return hit }
+        // With its date: another recording may have taken the name of one that was renamed or deleted.
+        let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
+        if let hit = cache.withLock({ $0[url] }), hit.modified == modified { return hit.peaks }
         // Detached, so the caller's cancel (another row chosen) is passed on by hand; the read loop checks it.
         let work = Task.detached(priority: .utility) { compute(url, count) }
         let peaks = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
-        if !peaks.isEmpty { cache.withLock { $0[url] = peaks } }
+        if !peaks.isEmpty { cache.withLock { $0[url] = (modified, peaks) } }
         return peaks
     }
 

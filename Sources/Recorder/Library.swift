@@ -206,7 +206,7 @@ final class Library {
     /// A name for a file or a folder: no slash or colon, no leading dot, no ending of a recording's parts.
     nonisolated static func cleanName(_ name: String) -> String {
         var clean = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
-        while clean.hasPrefix(".") { clean.removeFirst() }  // a leading dot would hide it
+        while let first = clean.first, first == "." || first.isWhitespace { clean.removeFirst() }  // a leading dot would hide it
         // Room for the longest part ending (".transcript.md", the sidecar's dot and ".tracks.m4a") and a " 99".
         // Cut before the endings are checked, so the cut cannot leave one behind.
         while clean.utf8.count > 200 { clean.removeLast() }
@@ -319,6 +319,12 @@ final class Library {
         } catch {
             log("rename folder failed: \(error)")
             return nil
+        }
+        let to = directory(clean)
+        for (i, item) in items.enumerated() where item.folder == name {
+            let url = to.appending(path: item.url.lastPathComponent)
+            items[i] = item.moved(to: url, folder: clean)
+            onMove?(item.url, url)
         }
         reload()
         return clean

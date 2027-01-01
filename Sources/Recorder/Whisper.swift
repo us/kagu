@@ -57,7 +57,7 @@ enum Whisper {
     /// speech by their levels, and each side's stretches go to Whisper packed into one file. `--vad` would
     /// glue the stretches of a quick exchange into one long segment per side; instead each word's DTW time
     /// (`-dtw` needs `-nfa`) says which stretch it was spoken in, and a stretch keeps its real start.
-    static func run(model: URL, tracks: [URL], language: String, handle: WhisperProcess, progress: @escaping @Sendable (Double) -> Void) async throws -> [[Segment]] {
+    static func run(model: URL, tracks: [URL], language: String, handle: WhisperProcess, progress: @escaping @Sendable (Double) -> Void) async throws -> [(segments: [Segment], language: String?)] {
         guard let binary, let vad = vadModel else { throw RecorderError("The transcription engine is missing from the app.") }
         var arguments = ["-m", model.path, "-l", language, "-mc", "20", "--carry-initial-prompt", "--prompt", prompt(for: language), "-pp"]
         let turns = tracks.count == 2 ? try await Task.detached { try Turns.pack(me: tracks[0], them: tracks[1]) }.value : nil
@@ -69,7 +69,7 @@ enum Whisper {
         }
         for file in files { arguments += ["-f", file.path] }
         if handle.isCancelled { throw CancellationError() }  // cancelled while the tracks were read
-        if files.isEmpty { return tracks.map { _ in [] } }  // nobody spoke
+        if files.isEmpty { return tracks.map { _ in ([], nil) } }  // nobody spoke
 
         let process = Process()
         process.executableURL = binary
@@ -108,9 +108,14 @@ enum Whisper {
             log("whisper exited with \(status): \(tail)")
             throw RecorderError("Transcription stopped unexpectedly. Try again.")
         }
-        guard let turns else { return try tracks.map { try segments(in: URL(fileURLWithPath: $0.path + ".json")) } }
+        guard let turns else { return try tracks.map {
+            let json = URL(fileURLWithPath: $0.path + ".json")
+            return (try segments(in: json), detected(in: json))
+        } }
         return try turns.map { side in
-            side.chunks.isEmpty ? [] : Turns.segments(words: try words(in: URL(fileURLWithPath: side.wav.path + ".json")), chunks: side.chunks)
+            if side.chunks.isEmpty { return ([], nil) }
+            let json = URL(fileURLWithPath: side.wav.path + ".json")
+            return (Turns.segments(words: try words(in: json), chunks: side.chunks), detected(in: json))
         }
     }
 
@@ -118,6 +123,16 @@ enum Whisper {
     /// with a Turkish recording and "auto" it did not pull the text out of Turkish.
     static func prompt(for language: String) -> String {
         language == "tr" ? "Merhaba, herkese. Başlayalım." : "Hello, everyone. Let's get started."
+    }
+
+    /// The language Whisper heard, from its JSON file: with "auto" the one it chose for this track.
+    static func detected(in json: URL) -> String? {
+        struct File: Decodable {
+            struct Result: Decodable { let language: String }
+            let result: Result
+        }
+        guard let data = try? Data(contentsOf: json) else { return nil }
+        return try? JSONDecoder().decode(File.self, from: Data(String(decoding: data, as: UTF8.self).utf8)).result.language
     }
 
     /// Reads `segments` from whisper's `-oj` file.

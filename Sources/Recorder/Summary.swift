@@ -29,7 +29,15 @@ enum Summary {
     }
 
     static func worthIt(_ blocks: [Transcript.Block]) -> Bool {
-        blocks.reduce(0) { $0 + $1.text.split(whereSeparator: \.isWhitespace).count } >= minWords
+        var words = 0  // as the system finds them: Japanese and Chinese have no spaces to count
+        for text in blocks.map(\.text) {
+            text.enumerateSubstrings(in: text.startIndex..., options: [.byWords, .substringNotRequired]) { _, _, _, stop in
+                words += 1
+                stop = words >= minWords
+            }
+            if words >= minWords { return true }
+        }
+        return false
     }
 
     /// Runs the model. Nil when there is nothing to do: no model, a language it does not speak, too little text.
@@ -124,7 +132,7 @@ enum Summary {
     static func parts(fromModel output: String) -> Parts? {
         let found = sections(in: output)
         let summary = found.summary.filter { !$0.hasPrefix("---") && $0.wholeMatch(of: /(?i)(you|them|speaker)\s*:.*/) == nil }
-            .map { $0.last.map { ".?!…".contains($0) } == true ? $0 : $0 + "." }
+            .map { $0.last.map { Transcript.sentenceEnds.contains($0) } == true ? $0 : $0 + "." }
             .joined(separator: " ")
         guard !summary.isEmpty else { return nil }
         return Parts(summary: summary, decisions: Array(found.decisions.prefix(8)), actions: Array(found.actions.filter { !isNoise($0) }.prefix(12)))
@@ -442,6 +450,8 @@ enum Summary {
         let named = [Transcript.Block(speaker: "Me", seconds: 0, text: "Hi."), Transcript.Block(speaker: "Fran", seconds: 3, text: "Hello.")]
         expect(otherSide(named) == "Fran" && dialogue(named) == ["You: Hi.", "Fran: Hello."] && otherSide([Transcript.Block(speaker: "Speaker", seconds: 0, text: "x")]) == nil, "the other side keeps the name the owner gave it")
         expect(!worthIt([Transcript.Block(speaker: "You", seconds: 0, text: "Hello there.")]) && worthIt([Transcript.Block(speaker: "You", seconds: 0, text: String(repeating: "word ", count: 50))]), "a short transcript is not worth summarizing")
+        expect(worthIt([Transcript.Block(speaker: "You", seconds: 0, text: String(repeating: "今日は新しい計画について話します。", count: 10))]), "Japanese is counted in words, not in spaces")
+        expect(parts(fromModel: "SUMMARY:\n- 計画を話しました。")?.summary == "計画を話しました。", "a Japanese sentence gets no second full stop")
         return failures
     }
 }

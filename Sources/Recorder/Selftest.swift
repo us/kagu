@@ -26,6 +26,14 @@ enum Selftest {
         expect(heard.lines.map(\.text) == ["So we ship it on Friday.", "Yeah."] && heard.struck.fillers == 1, "a yeah said while they talk is listening, a yeah after is an answer: \(heard.lines.map(\.text))")
         let both = Transcript.merge([("You", [Segment(start: 0, end: 0.4, text: "Yeah.")]), ("Them", [Segment(start: 0, end: 0.6, text: "Okay.")])], language: "en")
         expect(both.lines.count == 2 && both.struck.fillers == 0, "a yeah inside their okay is kept: \(both.lines.map(\.text))")
+        // "um" is a filler in English and a real word in German and Portuguese
+        let when = [Segment(start: 0, end: 2, text: "Wir treffen uns um drei Uhr.")]
+        let german = Transcript.merge([("You", when), ("Them", [Segment(start: 3, end: 5, text: "Um so we meet.")])], language: "auto", detected: ["de", "en"])
+        expect(german.lines.map(\.text) == ["Wir treffen uns um drei Uhr.", "so we meet."] && german.struck.fillers == 1, "only an English side loses its um: \(german.lines.map(\.text))")
+        let heardJSON = FileManager.default.temporaryDirectory.appending(path: "recorder-selftest-\(UUID().uuidString).json")
+        try? Data(#"{"result":{"language":"de"},"transcription":[]}"#.utf8).write(to: heardJSON)
+        expect(Whisper.detected(in: heardJSON) == "de", "the language Whisper heard is read from its file")
+        try? FileManager.default.removeItem(at: heardJSON)
         // Calls: which mic users are a call
         expect(Calls.app("com.hnc.Discord.helper") == "Discord" && Calls.app("com.microsoft.teams2") == "Teams" && Calls.app("com.google.Chrome.helper") == "com.google.Chrome" && Calls.app("company.thebrowser.Browser.helper.renderer") == "company.thebrowser.Browser", "any app on the mic, its helpers as one")
         expect(Calls.app("com.apple.CoreSpeech") == nil && Calls.app("com.apple.assistantd") == nil && Calls.app("local.recorder") == nil && Calls.app("systemsoundserverd") == nil && Calls.app("com.apple.WebKit.GPU") == "Safari", "not Kagu or the Mac's own listeners")
@@ -151,6 +159,7 @@ enum Selftest {
         expect(!Library.scan(folder, known: [:]).items.contains { $0.stem == "Fake" }, "a folder named like a recording is not a recording")
         expect(!Library.subfolders(of: folder).contains { $0.hasPrefix("Fake") }, "a folder named like a part is not a sidebar folder")
         expect(Library.cleanName("Notes.md") == "Notes" && Library.cleanName("x.tracks.m4a") == "x", "names cannot end like a part")
+        expect(Library.cleanName(". .notes") == "notes", "no leading dot is left behind a space")
         let made = library.createFolder("Clients")
         expect(made == "Clients" && has("Clients") && library.createFolder("Clients") == "Clients 2", "folders are made, a taken name gets a number")
         guard let mover = Library.scan(folder, known: [:]).items.first(where: { $0.stem == "Move me" }) else { return failures + ["Move me not found"] }
@@ -162,7 +171,12 @@ enum Selftest {
         guard let inside = Library.scan(folder, known: [:]).items.first(where: { $0.stem == "Move me" }) else { return failures + ["moved recording not found"] }
         expect(inside.folder == "Clients", "the scan finds a recording in its folder: \(inside.folder ?? "top")")
         expect(library.rename(inside, to: "Kept inside")?.deletingLastPathComponent().lastPathComponent == "Clients" && has("Clients/Kept inside.md"), "a rename stays in the folder")
+        for _ in 0..<200 where !library.items.contains(where: { $0.stem == "Kept inside" && $0.folder == "Clients" }) { try? await Task.sleep(for: .milliseconds(10)) }
+        var told: [String] = []
+        library.onMove = { told.append("\($0.pathComponents.suffix(2).joined(separator: "/")) > \($1.pathComponents.suffix(2).joined(separator: "/"))") }
+        defer { library.onMove = nil }
         expect(library.renameFolder("Clients", to: "Customers") == "Customers" && has("Customers/Kept inside.m4a") && !has("Clients"), "a folder rename keeps its recordings")
+        expect(told.contains("Clients/Kept inside.m4a > Customers/Kept inside.m4a"), "a summary in progress follows a folder rename: \(told)")
         touch("Customers/stray.wav")
         let deleted = library.deleteFolder("Customers")
         expect(has("Kept inside.m4a") && has("Kept inside.md") && has(".Kept inside.tracks.m4a") && has("Kept inside.raw.caf"), "deleting a folder brings its recordings back with every part")
@@ -217,6 +231,18 @@ enum Selftest {
         // Waveform
         let peaks = await Waveform.peaks(url: root.appending(path: "tracks/me.wav"), count: 96)
         expect(peaks.count == 96 && (peaks.max() ?? 0) > 0.99, "waveform has 96 values scaled to 1")
+        do {
+            let reused = root.appending(path: "reused.wav")
+            try fm.copyItem(at: root.appending(path: "tracks/me.wav"), to: reused)
+            let first = await Waveform.peaks(url: reused, count: 96)
+            try fm.removeItem(at: reused)
+            try fm.copyItem(at: root.appending(path: "tracks/them.wav"), to: reused)
+            try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1)], ofItemAtPath: reused.path)
+            let second = await Waveform.peaks(url: reused, count: 96)
+            expect(second.count == 96 && first != second, "a recording under a reused name gets its own waveform")
+        } catch {
+            failures.append("reused name: \(error)")
+        }
         return failures
     }
 }
