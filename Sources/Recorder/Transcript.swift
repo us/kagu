@@ -150,15 +150,23 @@ enum Transcript {
         var text: String
     }
 
+    /// The speaker and time of a passage's first line, as `\*\*(.+?)\*\* `(\d+):(\d+):(\d+)`` matches it. By hand, because
+    /// this reads every line of every transcript at each scan, and the regex took 0.2 s for an hour of talk.
+    static func header(_ line: Substring) -> (speaker: String, seconds: Double)? {
+        guard line.first == "*", line.last == "`", let tick = line.dropLast().lastIndex(of: "`") else { return nil }
+        let name = line[..<tick], time = line[line.index(after: tick)...].dropLast()
+        let parts = time.split(separator: ":", omittingEmptySubsequences: false).map { $0.allSatisfy(\.isNumber) ? Double($0) : nil }
+        guard name.hasPrefix("**"), name.hasSuffix("** "), name.count > 5, parts.count == 3, let h = parts[0], let m = parts[1], let s = parts[2] else { return nil }
+        return (String(name.dropFirst(2).dropLast(3)), h * 3600 + m * 60 + s)
+    }
+
     /// Reads back what `render` wrote: `**Me** \`00:00:03\`` followed by the paragraph.
     static func parse(_ markdown: String) -> [Block] {
         var blocks: [Block] = []
         let lines = markdown.split(separator: "\n", omittingEmptySubsequences: false)
         for line in lines[..<(foot(lines) ?? lines.count)] {
-            if let match = line.wholeMatch(of: /\*\*(.+?)\*\* `(\d+):(\d+):(\d+)`/) {
-                let (h, m, s): (Double, Double, Double) = (Double(match.2) ?? 0, Double(match.3) ?? 0, Double(match.4) ?? 0)
-                let seconds = h * 3600 + m * 60 + s  // in parts: as one expression it timed out the type checker on CI
-                blocks.append(Block(speaker: String(match.1), seconds: seconds, text: ""))
+            if let head = header(line) {
+                blocks.append(Block(speaker: head.speaker, seconds: head.seconds, text: ""))
             } else if !blocks.isEmpty, !line.isEmpty {
                 blocks[blocks.count - 1].text += (blocks[blocks.count - 1].text.isEmpty ? "" : " ") + line
             }
@@ -292,6 +300,10 @@ enum Transcript {
         expect(lines.count == 3 && lines[1].text == "Yes that works for me, and one more thing.", "me lines joined: \(lines.map(\.text))")
         let rendered = render([Line(speaker: "Me", start: 3, text: "Hello there."), Line(speaker: "Them", start: 3725, text: "Fine, thanks.")], title: "t", model: "m", language: "en", date: Date())
         expect(parse(rendered) == [Block(speaker: "Me", seconds: 3, text: "Hello there."), Block(speaker: "Them", seconds: 3725, text: "Fine, thanks.")], "parse reads back render: \(parse(rendered))")
+        for line in ["**You** `00:00:03`", "**A** `1:2:3`", "**Ağabey** `10:59:07`", "**a** `x` b** `00:00:03`", "****** `00:00:03`", "**** `00:00:03`", "** `00:00:03`", "**You** `00:03`", "**You** `00::03`", "**You** `00:00:03` ", "**You**`00:00:03`", "You `00:00:03`", "**You** `0a:00:03`", "**You** `00:00:-3`", "**bold** text", "`", "**", ""] as [Substring] {
+            let match = line.wholeMatch(of: /\*\*(.+?)\*\* `(\d+):(\d+):(\d+)`/)
+            expect(header(line)?.speaker == match.map { String($0.1) }, "a passage line is read as the regex reads it: \(line)")
+        }
         let copied = plainText(title: "t", date: Date(timeIntervalSince1970: 0), blocks: [Block(speaker: "Me", seconds: 3, text: "Hello."), Block(speaker: "Them", seconds: 65, text: "Hi.")])
         expect(copied.hasSuffix("Me (00:00:03)\nHello.\n\nThem (00:01:05)\nHi."), "copy format: \(copied)")
         let long = (0..<20).map { Segment(start: Double($0) * 5, end: Double($0) * 5 + 4.5, text: "this is sentence number \($0) of a long talk by one person.") }
