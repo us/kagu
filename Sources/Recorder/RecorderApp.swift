@@ -81,7 +81,7 @@ struct RecorderApp: App {
         if !args.contains(where: scripted.contains) {
             log("Kagu \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
             calls.start()
-            Updater.shared = Updater(model: model)
+            Updater.shared = Updater(model: model) { [calls] in calls.isInCall }
             let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.quitWhenFree() } }
             RunLoop.main.add(timer, forMode: .common)
         }
@@ -208,11 +208,11 @@ struct RecorderApp: App {
     @MainActor private var freeFor = 0
 
     /// Kagu quits once it has had nothing to do for 30 s: no window open (or minimized, or hidden), nothing recording,
-    /// saving, recovering, importing, playing, transcribing or updating, no call in the last minute. KaguWatch opens it again for a call.
+    /// saving, recovering, importing, downloading a model, playing, transcribing or updating, no call in the last minute. KaguWatch opens it again for a call.
     @MainActor private func quitWhenFree() {
         let window = NSApp.isHidden || NSApp.modalWindow != nil || NSApp.windows.contains { ($0.isVisible || $0.isMiniaturized) && $0.canBecomeMain }
         let busy = model.state != .idle || model.isRecovering || model.starting || model.messageIsBusy || model.player.isPlaying
-            || model.transcriber.isBusy || calls.isInCall || model.updating
+            || model.transcriber.isBusy || model.isFetching || calls.isInCall || model.updating
         freeFor = window || busy ? 0 : freeFor + 5
         guard freeFor >= 30 else { return }
         log("nothing to do, quitting")
@@ -527,8 +527,14 @@ final class Recorder {
         if panel.runModal() == .OK { importAudio(panel.urls, into: folder) }
     }
 
+    private var importing = 0
+    /// Files are being imported or a speech model is downloading: quitting by itself would lose that.
+    var isFetching: Bool { importing > 0 || transcriber.models.isBusy }
+
     func importAudio(_ urls: [URL], into directory: URL) {
+        importing += 1
         Task {
+            defer { importing -= 1 }
             var imported: [URL] = []
             var failed: [String] = []
             if urls.count > 1 || urls.contains(where: { ((try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) > 20_000_000 }) {

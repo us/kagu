@@ -21,7 +21,7 @@ Build from source: `IDENTITY="<your signing identity>" ./build.sh`. Everything e
 
 ## Updates
 
-While it runs, Kagu checks for a new version every 6 hours, downloads it in the background and installs it once nothing is recording or transcribing and Kagu is not the app in front; quitting installs it too. Kagu > Check for Updates... checks now. Settings > General > Updates turns automatic installs off.
+While it runs, Kagu checks for a new version every 6 hours, downloads it in the background and installs it once nothing is recording, transcribing, importing or downloading, no call is on and Kagu is not the app in front; quitting installs it too. Kagu > Check for Updates... checks now. Settings > General > Updates turns automatic installs off.
 
 ## Releases
 

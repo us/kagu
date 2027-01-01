@@ -67,6 +67,16 @@ final class ModelStore {
         }
     }
 
+    /// A download or its check is running, also one started in Settings, which no recording waits for.
+    var isBusy: Bool {
+        states.values.contains { state in
+            switch state {
+            case .downloading, .verifying: true
+            case .missing, .installed: false
+            }
+        }
+    }
+
     func state(_ model: WhisperModel) -> State { states[model] ?? .missing }
 
     /// `--model <file>` on the command line replaces the downloaded file (a test aid).
