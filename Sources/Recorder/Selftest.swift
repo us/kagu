@@ -41,6 +41,7 @@ enum Selftest {
         failures += Summary.selfTest(in: root)
         failures += await Summary.titleSelfTest(in: root)
         failures += await Summarizer.selfTest()
+        failures += Convert.selfTest(in: root)
 
         // Download verification
         let probe = root.appending(path: "probe")
