@@ -2,6 +2,39 @@ import AppKit
 import Calls
 import UserNotifications
 
+/// Whether a recording of a Bluetooth mic ends: no other app uses the mic any more, and holding it keeps the headset in
+/// call mode. One free look says little (a lobby, a mic picker, a reconnect), so it takes `limit` in a row, one every 5 s.
+struct HeadsetHold {
+    /// As before: the first free look ends it.
+    static let limit = 1
+    private var wasInUse = false
+    private(set) var freeLooks = 0
+
+    /// True when the recording ends now.
+    mutating func look(inUse: Bool, keep: Bool) -> Bool {
+        if inUse { wasInUse = true; freeLooks = 0 } else if wasInUse { freeLooks += 1 }
+        return freeLooks >= Self.limit && !keep
+    }
+}
+
+/// When Kagu asks to record a call: once, and once more after each stop nobody asked for. It never starts again by itself.
+struct CallOffer {
+    enum Ask { case call, rest }
+    private var asked = false
+    private var stoppedEarly = false
+
+    mutating func callStarted(sameCall: Bool) { if !sameCall { self = CallOffer() } }
+    mutating func recording() { asked = true; stoppedEarly = false }
+    mutating func earlyStop() {}
+
+    /// `onMic`: the call app holds a mic right now, so a call that is just ending uses up no question.
+    mutating func next(onMic: Bool, idle: Bool) -> Ask? {
+        guard onMic, idle, !asked || stoppedEarly else { return nil }
+        defer { asked = true; stoppedEarly = false }
+        return stoppedEarly ? .rest : .call
+    }
+}
+
 /// Notices a call (an app that asks, see `Calls.asks`, holding a mic for 4 s) and asks to record it.
 /// When the call ends during a recording it asks to stop, and stops and saves by itself 2 minutes later.
 @MainActor
@@ -23,11 +56,9 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
     private var goneSince: Date?
     /// When the last call ended: one back within a minute (a mute, a dropped line) is the same call, not asked again.
     private var endedAt: Date?
-    /// The start prompt was posted for this call (or a recording ran during it).
-    private var asked = false
-    /// `started` of a recording that ran during a call, and of one the owner said to keep.
+    private var offer = CallOffer()
+    /// `started` of a recording that ran during a call.
     private var recordingInCall: Date?
-    private var keep: Date?
     private var autoStop: Task<Void, Never>?
 
     nonisolated private static let startID = "call-start", endID = "call-end"
@@ -37,6 +68,7 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func start() {
+        model.onEarlyStop = { [weak self] in self?.offer.earlyStop() }
         guard Bundle.main.bundleIdentifier != nil else { return }  // UNUserNotificationCenter needs an app bundle
         let center = UNUserNotificationCenter.current()
         center.delegate = self
@@ -70,7 +102,7 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
 
         if call == nil, let app, let seenSince, now.timeIntervalSince(seenSince) >= 4 {
             call = app
-            if endedAt.map({ now.timeIntervalSince($0) >= 60 }) ?? true { asked = false }
+            offer.callStarted(sameCall: endedAt.map { now.timeIntervalSince($0) < 60 } ?? false)
             autoStop?.cancel()
             remove(Self.endID)
             log("call started in \(app)")
@@ -82,11 +114,11 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
             remove(Self.startID)
             ended()
         }
+        if model.state == .recording { offer.recording() }
         if let call {
-            if model.state == .recording { recordingInCall = model.started; asked = true; model.callApp = call }
-            if model.state == .idle, !asked {
-                asked = true
-                post(Self.startID, title: "Call in \(call)", body: "Record it with Kagu?")
+            if model.state == .recording { recordingInCall = model.started; model.callApp = call }
+            if let ask = offer.next(onMic: app != nil, idle: model.state == .idle) {
+                post(Self.startID, title: "Call in \(call)", body: ask == .call ? "Record it with Kagu?" : "The recording stopped early. Record the rest with Kagu?")
             }
         }
         if model.state != .recording, autoStop != nil {
@@ -98,11 +130,13 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func ended() {
-        guard model.state == .recording, let started = model.started, recordingInCall == started, keep != started else { return }
-        post(Self.endID, title: "Call ended", body: "Kagu stops and saves the recording in 2 minutes.")
+        guard model.state == .recording, let started = model.started, recordingInCall == started, !model.keepGoing else { return }
+        post(Self.endID, title: "Call ended", body: model.headset.freeLooks > 0
+            ? "Kagu saves the recording in about 15 seconds and lets go of the headset mic."
+            : "Kagu stops and saves the recording in 2 minutes.")
         autoStop = Task { [weak self] in
             try? await Task.sleep(for: .seconds(120))
-            guard let self, !Task.isCancelled, self.call == nil, self.model.started == started, self.keep != started else { return }
+            guard let self, !Task.isCancelled, self.call == nil, self.model.started == started, !self.model.keepGoing else { return }
             log("calls: stopping, the call ended 2 minutes ago")
             self.model.stop(reason: "Saved: the call ended 2 minutes ago.")
         }
@@ -158,7 +192,7 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
         guard !isStart, let started, model.started == started else { return }
         if action == "stop" { model.stop() }
         if action == "keep" {
-            keep = started
+            model.keepGoing = true
             autoStop?.cancel()
             autoStop = nil
         }

@@ -43,6 +43,31 @@ enum Selftest {
         failures += await Summarizer.selfTest()
         failures += Convert.selfTest(in: root)
 
+        var headset = HeadsetHold()
+        func looks(_ uses: [Bool], keep: Bool = false) -> Bool { uses.map { headset.look(inUse: $0, keep: keep) }.contains(true) }
+        let free = [Bool](repeating: false, count: HeadsetHold.limit)
+        expect(!looks(free), "a headset mic no call app used does not end a recording")
+        expect(!looks([true] + free.dropLast()), "a short gap on the headset mic does not end a recording")
+        expect(!looks([true] + free.dropLast()), "a headset mic in use again starts the count over")
+        expect(!looks([true] + free, keep: true), "Keep Recording holds the headset stop")
+        expect(looks([true] + free), "a headset mic nobody uses any more ends the recording")
+
+        var offer = CallOffer()
+        offer.callStarted(sameCall: false)
+        expect(offer.next(onMic: true, idle: true) == .call && offer.next(onMic: true, idle: true) == nil, "a call is asked about once")
+        offer.recording()
+        expect(offer.next(onMic: true, idle: false) == nil && offer.next(onMic: true, idle: true) == nil, "no second question after a stop by hand")
+        offer.earlyStop()
+        expect(offer.next(onMic: true, idle: false) == nil && offer.next(onMic: false, idle: true) == nil, "the offer waits for the save and for the call app")
+        offer.callStarted(sameCall: true)
+        expect(offer.next(onMic: true, idle: true) == .rest && offer.next(onMic: true, idle: true) == nil, "after an early stop the rest is offered once")
+        offer.earlyStop()
+        offer.recording()
+        expect(offer.next(onMic: true, idle: true) == nil, "a recording of the rest takes the offer back")
+        offer.earlyStop()
+        offer.callStarted(sameCall: false)
+        expect(offer.next(onMic: true, idle: true) == .call, "a new call is asked about as the first time")
+
         // Download verification
         let probe = root.appending(path: "probe")
         let right = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
