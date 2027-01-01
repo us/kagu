@@ -10,7 +10,7 @@ Kagu is a Mac app that records the microphone and everything the Mac plays into 
 ## Where things are
 
 - Library: `~/Music/Recordings`. Each subfolder is a folder in Kagu's sidebar (for example `~/Music/Recordings/Clients`). The owner names folders after projects: when asked about a project's meetings (for example in the `xheron` repo), look in the folder of that name first (`~/Music/Recordings/xheron`), then in the top level, which holds recordings not filed yet.
-- A recording: `<title>.m4a`. Its transcript sits next to it: `<title>.md`, or `<title>.transcript.md` when a different `<title>.md` was already there. A recording that still has Kagu's default name (`Recording <date> <time>`) may be given a short title from its summary once the summary is made, so the file name can change after the first look.
+- A recording: `<title>.m4a`. Its transcript sits next to it: `<title>.md`, or `<title>.transcript.md` when the file has no separate tracks (an imported or older one). A recording that still has Kagu's default name (`Recording <date> <time>`) may be given a short title from its summary once the summary is made, so the file name can change after the first look.
 - Hidden files you can ignore: `.<title>.tracks.m4a` (the two sides kept apart for a later transcript), `.Recording ....caf` (a recording still being written or waiting to be recovered; never move or delete it).
 - The app's log: `~/Library/Logs/Recorder.log`.
 
@@ -62,7 +62,7 @@ Made on this Mac from the transcript; it can be wrong.
 - Search what was said: `grep -ril "pricing" ~/Music/Recordings --include='*.md'`, then read the matching transcript around the hit.
 - Recordings with a tag (tags are Finder tags): `mdfind -onlyin ~/Music/Recordings "kMDItemUserTags == 'Work'"`.
 - Length of a recording: `afinfo "<file>.m4a" | grep duration`.
-- Transcribe an audio file on this Mac (writes `<file>.md` next to it, then quits; the speech model must already be downloaded in Kagu): `/Applications/Kagu.app/Contents/MacOS/Recorder --transcribe-file "/path/to/audio.m4a"`.
+- Transcribe an audio file on this Mac (writes `<file>.transcript.md` next to it, then quits; the speech model must already be downloaded in Kagu): `/Applications/Kagu.app/Contents/MacOS/Recorder --transcribe-file "/path/to/audio.m4a"`.
 
 ## Rules
 
