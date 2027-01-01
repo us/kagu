@@ -709,7 +709,9 @@ final class Recorder {
                 if let recovered {
                     self.lastFile = recovered
                     // The error that said this recording was not saved goes; any other one stays.
-                    let settled = self.unsaved.count < before && self.unsaved.isEmpty && self.message?.hasPrefix("Could not finish saving") == true
+                    let old = self.message ?? ""
+                    let settled = self.unsaved.count < before && self.unsaved.isEmpty && old.hasPrefix("Could not finish saving")
+                        || transcripts.contains { old.contains(".\($0.m4a.deletingPathExtension().lastPathComponent).caf") }  // an earlier try named its hidden file
                     if notes.isEmpty { self.notify(text, news: true, important: settled) } else if failed == nil { self.fail(text) }
                 }
                 if let failed {
