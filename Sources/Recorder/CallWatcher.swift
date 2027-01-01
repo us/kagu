@@ -17,19 +17,24 @@ struct HeadsetHold {
     }
 }
 
-/// When Kagu asks to record a call: once, and once more after a device, the audio stream or the headset stopped the recording. It never starts again by itself.
+/// When Kagu asks to record a call: once, and once more after a device, the audio stream, the headset or sleep stopped the recording. It never starts again by itself.
 struct CallOffer {
     enum Ask { case call, rest }
     private var asked = false
     private var stoppedEarly = false
+    private var asleep = false
 
     mutating func callStarted(sameCall: Bool) { if !sameCall { self = CallOffer() } }
     mutating func recording() { asked = true; stoppedEarly = false }
     mutating func earlyStop() { stoppedEarly = true }
+    /// Going to sleep the call app can still hold the mic: a question now would be used up with nobody there to see it.
+    /// A new call clears this too: after a sleep that was called off no wake may come, and Kagu must not stay quiet.
+    mutating func sleep() { asleep = true }
+    mutating func wake() { asleep = false }
 
     /// `onMic`: the call app holds a mic right now, so a call that is just ending uses up no question.
     mutating func next(onMic: Bool, idle: Bool) -> Ask? {
-        guard onMic, idle, !asked || stoppedEarly else { return nil }
+        guard onMic, idle, !asleep, !asked || stoppedEarly else { return nil }
         defer { asked = true; stoppedEarly = false }
         return stoppedEarly ? .rest : .call
     }
@@ -82,6 +87,9 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
                 UNNotificationAction(identifier: "keep", title: "Keep Recording"),
             ], intentIdentifiers: []),
         ])
+        let power = NSWorkspace.shared.notificationCenter
+        power.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.offer.sleep() } }
+        power.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.offer.wake() } }
         // ponytail: polls every 2 s (a few property reads); a CoreAudio listener per process if it ever shows up in a profile.
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         timer.tolerance = 0.5
