@@ -328,7 +328,7 @@ final class Recorder {
         }
         // A save that failed on a full disk is kept as a leftover; switching back to Kagu after freeing space saves it.
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.retrySaving() }
+            MainActor.assumeIsolated { if let self, self.state == .idle { self.recoverLeftovers(withRoom: true) } }
         }
     }
 
@@ -440,11 +440,12 @@ final class Recorder {
                 self.savingSince = nil
                 self.savingEstimate = nil
                 if let error {
-                    self.fail("Could not finish saving: \(error.localizedDescription) The audio is kept, and Kagu tries again in a few seconds and when you switch back to it. If the disk is full, free up space.")
-                    self.unsavedTags[m4a.lastPathComponent] = tag
+                    self.fail("Could not finish saving: \(error.localizedDescription) The audio is kept. With enough free disk space Kagu tries again in a few seconds, and when you switch back to it.")
+                    self.unsaved[m4a.lastPathComponent] = .some(tag)
                     Task {
                         try? await Task.sleep(for: .seconds(12))  // a file written in the last 10 s is not a leftover yet
-                        self.retrySaving()
+                        while self.state != .idle || self.isRecovering { try? await Task.sleep(for: .seconds(1)) }
+                        self.recoverLeftovers(withRoom: true)
                     }
                 } else if empty { self.fail("Nothing was recorded: the audio stream did not start.") } else {
                     if let tag { self.library.setTags([tag], for: m4a) }  // "Google Meet", "Discord": findable and filterable later
@@ -653,24 +654,21 @@ final class Recorder {
         }
     }
 
-    /// The call app of a recording whose save failed, by the name it gets, so the later save still tags it.
-    private var unsavedTags: [String: String] = [:]
+    /// Recordings of this run whose save failed, by the name they get, with their call app: the later save still tags them.
+    private var unsaved: [String: String?] = [:]
 
-    private func retrySaving() {
-        if state == .idle, freeBytes > 1 << 30 { recoverLeftovers() }
-    }
-
-    private func recoverLeftovers() {
+    /// `withRoom`: only files the disk has room to save, so a second try waits until there is some.
+    private func recoverLeftovers(withRoom: Bool = false) {
         guard !isRecovering else { return }
-        let leftovers = Convert.leftovers(in: folder).filter { $0 != capture?.url && !attempted.contains($0) }  // never the take being saved right now
+        let leftovers = Convert.leftovers(in: folder).filter { $0 != capture?.url && !attempted.contains($0) && (!withRoom || Convert.hasRoom(for: $0)) }  // never the take being saved right now
         guard !leftovers.isEmpty else { return }
-        if freeBytes > 1 << 30 { attempted.formUnion(leftovers) }  // a try on a full disk does not count: it comes again once there is room
+        attempted.formUnion(leftovers.filter(Convert.hasRoom))  // a try on a full disk does not count: it comes again once there is room
         isRecovering = true
         let keepRaw = keepRaw
         Task.detached {
             var recovered: URL?
             var failed: URL?
-            var mixed = false  // saved, but without the file that keeps the two sides apart
+            var notes: [String] = []  // what a recovered recording lacks
             var transcripts: [(m4a: URL, tracks: URL)] = []
             for caf in leftovers {
                 let m4a = Convert.finalURL(for: caf)
@@ -688,10 +686,10 @@ final class Recorder {
                 try? "\(tries + 1)".write(to: marker, atomically: true, encoding: .utf8)
                 do {
                     let tracksFolder = Tracks.folder(stamp: m4a.deletingPathExtension().lastPathComponent)
-                    // With room on the disk the sidecar fails for a reason that stays: the recording itself counts more.
-                    let full = (freeSpace(at: caf.deletingLastPathComponent()) ?? 1 << 50) <= 1 << 30
-                    let tracks = try Convert.run(caf: caf, to: m4a, keepRaw: keepRaw, cancelEcho: !retry, needsSidecar: full, tracksFolder: tracksFolder)
-                    if !FileManager.default.fileExists(atPath: Library.sidecarURL(for: m4a).path) { mixed = true }
+                    // The sidecar is not a must here: one that fails for good must not cost the recording itself.
+                    let tracks = try Convert.run(caf: caf, to: m4a, keepRaw: keepRaw, cancelEcho: !retry, needsSidecar: false, tracksFolder: tracksFolder)
+                    if !FileManager.default.fileExists(atPath: Library.sidecarURL(for: m4a).path) { notes.append("Its two sides could not be kept apart for a later transcript.") }
+                    if !keepRaw, FileManager.default.fileExists(atPath: Convert.rawURL(for: m4a).path) { notes.append("Not all of it could be read, so the raw audio is kept next to it: \(Convert.rawURL(for: m4a).lastPathComponent).") }
                     try? FileManager.default.removeItem(at: marker)
                     recovered = m4a
                     transcripts.append((m4a, tracks))
@@ -702,18 +700,20 @@ final class Recorder {
                 }
             }
             await MainActor.run {
+                let before = self.unsaved.count
                 for item in transcripts {
-                    if let tag = self.unsavedTags.removeValue(forKey: item.m4a.lastPathComponent) { self.library.setTags([tag], for: item.m4a) }
+                    if case .some(.some(let tag)) = self.unsaved.removeValue(forKey: item.m4a.lastPathComponent) { self.library.setTags([tag], for: item.m4a) }
                     self.finishTracks(m4a: item.m4a, tracks: item.tracks)
                 }
-                let mixedText = "Recovered an unfinished recording, but its two sides could not be kept apart for a later transcript."
+                let text = (["Recovered an unfinished recording."] + notes).joined(separator: " ")
                 if let recovered {
                     self.lastFile = recovered
-                    // Also over an error on screen: that one said this recording was not saved.
-                    if mixed { self.fail(mixedText) } else { self.notify("Recovered an unfinished recording.", news: true, important: true) }
+                    // The error that said this recording was not saved goes; any other one stays.
+                    let settled = self.unsaved.count < before && self.unsaved.isEmpty && self.message?.hasPrefix("Could not finish saving") == true
+                    if notes.isEmpty { self.notify(text, news: true, important: settled) } else if failed == nil { self.fail(text) }
                 }
                 if let failed {
-                    self.fail((mixed ? mixedText + " " : "") + "Could not recover an unfinished recording. Its audio is kept in the Recordings folder as the hidden file \(failed.lastPathComponent); in Finder, Shift-Command-Period shows hidden files.",
+                    self.fail((notes.isEmpty ? "" : text + " ") + "Could not recover an unfinished recording. Its audio is kept in the Recordings folder as the hidden file \(failed.lastPathComponent); in Finder, Shift-Command-Period shows hidden files.",
                               link: failed.deletingLastPathComponent())
                 }
                 self.isRecovering = false

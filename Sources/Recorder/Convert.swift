@@ -16,7 +16,8 @@ enum Convert {
     /// cleaned mic and the system audio as two 16 kHz mono WAVs into `tracksFolder` (returned; it is
     /// removed again if the conversion fails) and a small hidden sidecar next to the m4a, so a transcript
     /// can be made later with the two sides apart. The caller deletes `tracksFolder` unless it transcribes now.
-    /// `needsSidecar`: without the sidecar nothing is saved and the CAF stays, for another try; else the m4a is saved without it.
+    /// `needsSidecar`: when the sidecar cannot be written nothing is saved and the CAF stays, for another try. When false the m4a
+    /// is saved without it, unless the disk is nearly full: then another try with more room can still keep the two sides.
     @discardableResult
     static func run(caf: URL, to m4a: URL, keepRaw: Bool, cancelEcho: Bool = true, needsSidecar: Bool = true, tracksFolder: URL) throws -> URL {
         let input = try AVAudioFile(forReading: caf, commonFormat: .pcmFormatFloat32, interleaved: false)
@@ -135,24 +136,22 @@ enum Convert {
         guard abs(written - input.length) <= 2048 else {
             throw RecorderError("The saved recording is incomplete.")
         }
-        // The raw file goes at the end, so it must have been read whole: a header that says less than the file holds would lose the rest.
-        let bytes = try FileManager.default.attributesOfItem(atPath: caf.path)[.size] as? Int ?? 0
-        guard bytes - Int(input.length) * Int(input.fileFormat.streamDescription.pointee.mBytesPerFrame) <= 1 << 16 else {
-            throw RecorderError("The raw recording could not be read to its end.")
-        }
         // Before the m4a appears: once the recording is in the library it is whole, so a rename or a transcript
         // made right away has both sides.
         do { try Tracks.writeSidecar(me: sink.me.url, them: sink.them.url, to: Library.sidecarURL(for: m4a)) } catch {
             log("sidecar failed: \(error)")
-            if needsSidecar { throw error }
+            if needsSidecar || freeSpace(at: caf.deletingLastPathComponent()) ?? 1 << 50 <= 1 << 30 { throw error }
         }
         if FileManager.default.fileExists(atPath: m4a.path) {
             _ = try FileManager.default.replaceItemAt(m4a, withItemAt: partial)
         } else {
             try FileManager.default.moveItem(at: partial, to: m4a)
         }
-        if keepRaw {
-            let raw = m4a.deletingPathExtension().appendingPathExtension("raw.caf")
+        // A header that says less than the file holds (a crash at a bad moment): the rest was not read, so the raw file is kept.
+        let unread = size(of: caf) - Int(input.length) * Int(input.fileFormat.streamDescription.pointee.mBytesPerFrame)
+        if unread > 1 << 16 { log("convert: \(unread) bytes of \(caf.lastPathComponent) were not read, the raw file is kept") }
+        if keepRaw || unread > 1 << 16 {
+            let raw = rawURL(for: m4a)
             try? FileManager.default.removeItem(at: raw)
             try FileManager.default.moveItem(at: caf, to: raw)
         } else {
@@ -161,6 +160,14 @@ enum Convert {
         finished = true
         return tracksFolder
     }
+
+    /// Where the raw file stays when it is kept: next to the recording.
+    static func rawURL(for m4a: URL) -> URL { m4a.deletingPathExtension().appendingPathExtension("raw.caf") }
+
+    private static func size(of file: URL) -> Int { (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0 }
+
+    /// Saving takes about as much room as the raw file has, and never starts with less than 1 GB.
+    static func hasRoom(for caf: URL) -> Bool { freeSpace(at: caf.deletingLastPathComponent()) ?? 1 << 50 > max(1 << 30, size(of: caf)) }
 
     /// The m4a name for a hidden in-progress CAF (".Recording <date>.caf").
     static func finalURL(for caf: URL) -> URL {
@@ -236,6 +243,15 @@ enum Convert {
             let problem = save(crashed, to: finalURL(for: crashed))
             let kept = length(finalURL(for: crashed))
             expect(problem == nil && onDisk > frames - 16_000 && abs(kept - onDisk) <= 4096, "a file a crash left open is saved as far as it was written: \(kept) of \(onDisk), \(problem.map { "\($0)" } ?? "no error")")
+
+            // A chunk the reader skips, as large as what a wrong header would hide.
+            let hidden = folder.appending(path: ".Recording hidden.caf"), saved = finalURL(for: hidden)
+            try record(hidden).close()
+            let handle = try FileHandle(forWritingTo: hidden)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: Data("free".utf8) + withUnsafeBytes(of: Int64(200_000).bigEndian) { Data($0) } + Data(count: 200_000))
+            try handle.close()
+            expect(save(hidden, to: saved) == nil && abs(length(saved) - frames) <= 2048 && !exists(hidden) && exists(rawURL(for: saved)), "a raw file with more in it than was read is kept")
 
             let junk = folder.appending(path: ".Recording junk.caf"), stereo = folder.appending(path: ".Recording stereo.caf")
             try Data("not audio".utf8).write(to: junk)
