@@ -428,9 +428,6 @@ final class Recorder {
         micLevel = 0
         systemLevel = 0
         if let reason {
-            // Enough to see later whether a stop cut a call: a running output alone can be silent.
-            let output = callApp.map { app in ", \(app) output \(audioUsers(kAudioProcessPropertyIsRunningOutput).compactMap(Calls.app).map(CallWatcher.name).contains(app) ? "open" : "closed")" } ?? ""
-            log("stopped: \(reason) | Mac heard \(macHeard.map { "\(Int(Date().timeIntervalSince($0))) s ago" } ?? "never")\(output)")
             if offerRest { onEarlyStop?() }
             notify(reason, expires: false, important: true)
             CallWatcher.alert("Recording stopped", reason)  // a stop nobody asked for, maybe behind a full-screen call
@@ -468,6 +465,12 @@ final class Recorder {
                 self.finishTracks(m4a: m4a, tracks: tracks)
                 self.becomeIdle()
             }
+        }
+        // After the save has begun: these reads can wait on an audio server that hangs.
+        if let reason {
+            // Enough to see later whether a stop cut a call: a running output alone can be silent.
+            let output = callApp.map { app in ", \(app) output \(audioUsers(kAudioProcessPropertyIsRunningOutput).compactMap(Calls.app).map(CallWatcher.name).contains(app) ? "open" : "closed")" } ?? ""
+            log("stopped: \(reason) | Mac heard \(macHeard.map { "\(Int(Date().timeIntervalSince($0))) s ago" } ?? "never")\(output)")
         }
     }
 
@@ -567,7 +570,7 @@ final class Recorder {
         guard let capture else { return }
         let fault = capture.fault.load(ordering: .relaxed)
         if let reason = Capture.faultText[fault] {
-            return stop(reason: "Saved early: \(reason).", offerRest: fault != 4)  // after a failed write the next one fails too
+            return stop(reason: "Saved early: \(reason).", offerRest: Capture.canGoOn(after: fault))
         }
         let peaks = capture.takePeaks()
         systemPeakEver = max(systemPeakEver, peaks.system)
@@ -619,7 +622,7 @@ final class Recorder {
         ticks += 1
         if capture.micIsBluetooth, ticks % 75 == 0 {  // every 5 s
             if headset.look(inUse: capture.micStillNeeded, keep: keepGoing) {
-                stop(reason: "Saved: no app used the headset mic any more, so Kagu let go of it.", offerRest: true)
+                stop(reason: "Saved: no other app used the headset mic any more, so Kagu let go of it.", offerRest: true)
             }
         }
     }
