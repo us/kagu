@@ -20,6 +20,11 @@ rm -rf "$APP/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" "$APP
 install_name_tool -add_rpath @executable_path/../Frameworks "$APP/Contents/MacOS/Recorder"
 cp vendor/whisper-cli "$APP/Contents/MacOS/whisper-cli"
 cp vendor/ggml-silero-v5.1.2.bin vendor/LICENSE-whisper.cpp "$APP/Contents/Resources/"
+# The notices of everything else that ships in the app.
+cp Resources/LICENSE-silero-vad "$APP/Contents/Resources/"
+cp Sources/CSpeexDSP/COPYING "$APP/Contents/Resources/LICENSE-speexdsp"
+sed '/\*\//q' Sources/CSpeexDSP/kiss_fft.c > "$APP/Contents/Resources/LICENSE-kiss_fft"
+cp .build/checkouts/Sparkle/LICENSE "$APP/Contents/Resources/LICENSE-sparkle"
 cp Info.plist "$APP/Contents/Info.plist"
 # The app icon: light, dark and tinted appearances from Resources/AppIcon.icon (scripts/make-icon.py makes it).
 xcrun actool Resources/AppIcon.icon --compile "$APP/Contents/Resources" --platform macosx --minimum-deployment-target 15.0 \
