@@ -60,6 +60,11 @@ enum Selftest {
         expect(!looks([true] + free, keep: true), "Keep Recording holds the headset stop")
         expect(looks([true] + free), "a headset mic nobody uses any more ends the recording")
 
+        let began = Date()
+        expect(CallWatcher.isOfCall(recordingFrom: began, callFrom: began.addingTimeInterval(299)), "a call joined soon after Record ends the recording")
+        expect(CallWatcher.isOfCall(recordingFrom: began, callFrom: began.addingTimeInterval(-600)), "a recording started during a call ends with it")
+        expect(!CallWatcher.isOfCall(recordingFrom: began, callFrom: began.addingTimeInterval(300)), "a call 5 minutes into a recording does not end it")
+
         var offer = CallOffer()
         offer.callStarted(sameCall: false)
         expect(offer.next(onMic: true, idle: true) == .call && offer.next(onMic: true, idle: true) == nil, "a call is asked about once")
