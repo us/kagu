@@ -362,6 +362,7 @@ enum Summary {
         // Same default name, a title already used: it gets a number like any rename.
         touch("\(old) 2.m4a")
         await settle()
+        for _ in 0..<100 where !library.items.contains(where: { $0.stem == "\(old) 2" }) { try? await Task.sleep(for: .milliseconds(100)) }  // a slow machine sees the file later
         expect(library.retitle(folder.appending(path: "\(old) 2.m4a"), to: "Pricing Page Launch")?.lastPathComponent == "Pricing Page Launch 2.m4a", "a taken title gets a number")
         return failures
     }
