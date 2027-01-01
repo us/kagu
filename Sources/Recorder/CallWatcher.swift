@@ -5,8 +5,8 @@ import UserNotifications
 /// Whether a recording of a Bluetooth mic ends: no other app uses the mic any more, and holding it keeps the headset in
 /// call mode. One free look says little (a lobby, a mic picker, a reconnect), so it takes `limit` in a row, one every 5 s.
 struct HeadsetHold {
-    /// As before: the first free look ends it.
-    static let limit = 1
+    /// 25 to 30 s: the "Call ended" notice comes after 10 to 15 s, and Keep Recording needs time to be read and clicked.
+    static let limit = 6
     private var wasInUse = false
     private(set) var freeLooks = 0
 
@@ -25,7 +25,7 @@ struct CallOffer {
 
     mutating func callStarted(sameCall: Bool) { if !sameCall { self = CallOffer() } }
     mutating func recording() { asked = true; stoppedEarly = false }
-    mutating func earlyStop() {}
+    mutating func earlyStop() { stoppedEarly = true }
 
     /// `onMic`: the call app holds a mic right now, so a call that is just ending uses up no question.
     mutating func next(onMic: Bool, idle: Bool) -> Ask? {
