@@ -196,6 +196,8 @@ final class Capture: @unchecked Sendable {
     }
 
     static let faultText = [1: "the audio devices changed while recording", 2: "the recording buffer overflowed", 3: "a gap in the audio stream was too long", 4: "writing to disk failed"]
+    /// Whether a new recording makes sense after this fault; after a failed write the next one fails too.
+    static func canGoOn(after fault: Int) -> Bool { fault != 4 }
 
     /// The raw file a recording is written to: 3 channels of 16 bit at `fileRate`.
     static func rawFile(at url: URL) throws -> AVAudioFile {

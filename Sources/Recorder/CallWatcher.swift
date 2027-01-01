@@ -17,7 +17,7 @@ struct HeadsetHold {
     }
 }
 
-/// When Kagu asks to record a call: once, and once more after each stop nobody asked for. It never starts again by itself.
+/// When Kagu asks to record a call: once, and once more after a device, the audio stream or the headset stopped the recording. It never starts again by itself.
 struct CallOffer {
     enum Ask { case call, rest }
     private var asked = false
@@ -118,7 +118,7 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
         if let call {
             if model.state == .recording { recordingInCall = model.started; model.callApp = call }
             if let ask = offer.next(onMic: app != nil, idle: model.state == .idle) {
-                post(Self.startID, title: "Call in \(call)", body: ask == .call ? "Record it with Kagu?" : "The recording stopped early. Record the rest with Kagu?")
+                post(Self.startID, title: "Call in \(call)", body: ask == .call ? "Record it with Kagu?" : "Kagu has stopped recording this call. Record the rest?")
             }
         }
         if model.state != .recording, autoStop != nil {
