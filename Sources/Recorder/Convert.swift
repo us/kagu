@@ -135,9 +135,17 @@ enum Convert {
         guard abs(written - input.length) <= 2048 else {
             throw RecorderError("The saved recording is incomplete.")
         }
+        // The raw file goes at the end, so it must have been read whole: a header that says less than the file holds would lose the rest.
+        let bytes = try FileManager.default.attributesOfItem(atPath: caf.path)[.size] as? Int ?? 0
+        guard bytes - Int(input.length) * Int(input.fileFormat.streamDescription.pointee.mBytesPerFrame) <= 1 << 16 else {
+            throw RecorderError("The raw recording could not be read to its end.")
+        }
         // Before the m4a appears: once the recording is in the library it is whole, so a rename or a transcript
         // made right away has both sides.
-        do { try Tracks.writeSidecar(me: sink.me.url, them: sink.them.url, to: Library.sidecarURL(for: m4a)) } catch { log("sidecar failed: \(error)") }
+        do { try Tracks.writeSidecar(me: sink.me.url, them: sink.them.url, to: Library.sidecarURL(for: m4a)) } catch {
+            log("sidecar failed: \(error)")
+            if needsSidecar { throw error }
+        }
         if FileManager.default.fileExists(atPath: m4a.path) {
             _ = try FileManager.default.replaceItemAt(m4a, withItemAt: partial)
         } else {
@@ -224,8 +232,10 @@ enum Convert {
             let writer = try record(open)
             try fm.copyItem(at: open, to: crashed)
             writer.close()
+            let onDisk = (try fm.attributesOfItem(atPath: crashed.path)[.size] as? Int ?? 0) / 6  // the last moment may not be on the disk yet
             let problem = save(crashed, to: finalURL(for: crashed))
-            expect(problem == nil && abs(length(finalURL(for: crashed)) - frames) <= 2048, "a file a crash left open is saved whole: \(length(finalURL(for: crashed))) of \(frames), \(problem.map { "\($0)" } ?? "no error")")
+            let kept = length(finalURL(for: crashed))
+            expect(problem == nil && onDisk > frames - 16_000 && abs(kept - onDisk) <= 4096, "a file a crash left open is saved as far as it was written: \(kept) of \(onDisk), \(problem.map { "\($0)" } ?? "no error")")
 
             let junk = folder.appending(path: ".Recording junk.caf"), stereo = folder.appending(path: ".Recording stereo.caf")
             try Data("not audio".utf8).write(to: junk)
