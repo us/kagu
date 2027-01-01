@@ -45,7 +45,7 @@ enum Selftest {
 
         var headset = HeadsetHold()
         func looks(_ uses: [Bool], keep: Bool = false) -> Bool { uses.map { headset.look(inUse: $0, keep: keep) }.contains(true) }
-        let free = [Bool](repeating: false, count: HeadsetHold.limit)
+        let free = [Bool](repeating: false, count: 6)
         expect(!looks(free), "a headset mic no call app used does not end a recording")
         expect(!looks([true] + free.dropLast()), "a short gap on the headset mic does not end a recording")
         expect(!looks([true] + free.dropLast()), "a headset mic in use again starts the count over")
