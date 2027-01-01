@@ -251,7 +251,7 @@ private struct GeneralSettings: View {
                         Watch.set(on)
                         watchNeedsApproval = Watch.needsApproval
                     }
-                Text("When one of these apps holds the microphone for 4 seconds. Browsers and call apps are on; any other app appears here, off, once it uses the microphone. Kagu need not stay open: a small helper notices the call and opens it. When the call ends, Kagu asks to stop and saves after 2 minutes.")
+                Text("When one of these apps holds the microphone for 4 seconds. Browsers and call apps are on; any other app appears here, off, once it uses the microphone. Kagu need not stay open: a small helper notices the call and opens it. When the call ends, Kagu asks to stop and saves after 2 minutes, with a headset mic after about 30 seconds.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if askToRecordCalls { CallApps().padding(.vertical, 4) }
                 if askToRecordCalls, watchNeedsApproval {

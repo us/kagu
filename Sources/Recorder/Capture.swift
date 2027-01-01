@@ -94,10 +94,13 @@ func micInUseByOthers(_ device: AudioDeviceID) -> Bool {
 }
 
 /// Bundle ids of the other processes capturing from any mic right now (a browser's helper reports its own id).
-func micUsers() -> [String] {
+func micUsers() -> [String] { audioUsers(kAudioProcessPropertyIsRunningInput) }
+
+/// The same for any "is running" property of a process.
+func audioUsers(_ running: AudioObjectPropertySelector) -> [String] {
     let me = getpid()
     return getArray(systemObject, kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal, AudioObjectID(0)).compactMap { process in
-        guard ((try? get(process, kAudioProcessPropertyIsRunningInput, kAudioObjectPropertyScopeGlobal, UInt32(0))) ?? 0) != 0,
+        guard ((try? get(process, running, kAudioObjectPropertyScopeGlobal, UInt32(0))) ?? 0) != 0,
               (try? get(process, kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal, pid_t(0))) != me else { return nil }
         return getString(process, kAudioProcessPropertyBundleID)
     }

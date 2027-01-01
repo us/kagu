@@ -1,5 +1,7 @@
 import AppKit
 import AVFoundation
+import Calls
+import CoreAudio
 import ServiceManagement
 import SwiftUI
 
@@ -77,6 +79,7 @@ struct RecorderApp: App {
         let args = CommandLine.arguments
         let scripted = ["--selftest", "--record", "--download", "--tag", "--play", "--transcribe-file", "--transcribe-raw", "--import-audio"]
         if !args.contains(where: scripted.contains) {
+            log("Kagu \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
             calls.start()
             Updater.shared = Updater(model: model)
             let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.quitWhenFree() } }
@@ -280,7 +283,13 @@ final class Recorder {
     private var capture: Capture?
     private var meterTimer: Timer?
     private var ticks = 0
-    private var bluetoothMicWasInUse = false
+    private(set) var headset = HeadsetHold()
+    /// The owner chose Keep Recording after a call: this recording ends only by hand.
+    var keepGoing = false
+    /// Called at a stop that was not the end of the call as far as Kagu knows, so the call watcher can offer to record the rest.
+    @ObservationIgnored var onEarlyStop: (() -> Void)?
+    /// When the Mac was last heard at the level of a voice, for the log line of a stop.
+    @ObservationIgnored private var macHeard: Date?
     private(set) var starting = false  // true while waiting for the mic permission answer
     /// Set while an update installs: Kagu is about to quit, so nothing new starts.
     var updating = false
@@ -372,10 +381,12 @@ final class Recorder {
         }
         do {
             let capture = try Capture(url: url)
-            capture.onFault = { [weak self] reason in self?.stop(reason: "Saved early: \(reason).") }
+            capture.onFault = { [weak self] reason in self?.stop(reason: "Saved early: \(reason).", offerRest: true) }
             self.capture = capture
             micName = capture.micName
-            bluetoothMicWasInUse = false
+            headset = HeadsetHold()
+            keepGoing = false
+            macHeard = nil
             started = Date()
             isPaused = false
             elapsed = 0
@@ -403,7 +414,7 @@ final class Recorder {
         }
     }
 
-    func stop(reason: String? = nil) {
+    func stop(reason: String? = nil, offerRest: Bool = false) {
         guard state == .recording, let capture else { return }
         state = .saving
         let seconds = elapsed
@@ -417,7 +428,10 @@ final class Recorder {
         micLevel = 0
         systemLevel = 0
         if let reason {
-            log("stopped: \(reason)")
+            // Enough to see later whether a stop cut a call: a running output alone can be silent.
+            let output = callApp.map { app in ", \(app) output \(audioUsers(kAudioProcessPropertyIsRunningOutput).compactMap(Calls.app).map(CallWatcher.name).contains(app) ? "open" : "closed")" } ?? ""
+            log("stopped: \(reason) | Mac heard \(macHeard.map { "\(Int(Date().timeIntervalSince($0))) s ago" } ?? "never")\(output)")
+            if offerRest { onEarlyStop?() }
             notify(reason, expires: false, important: true)
             CallWatcher.alert("Recording stopped", reason)  // a stop nobody asked for, maybe behind a full-screen call
         }
@@ -551,11 +565,13 @@ final class Recorder {
 
     private func tick() {
         guard let capture else { return }
-        if let reason = Capture.faultText[capture.fault.load(ordering: .relaxed)] {
-            return stop(reason: "Saved early: \(reason).")
+        let fault = capture.fault.load(ordering: .relaxed)
+        if let reason = Capture.faultText[fault] {
+            return stop(reason: "Saved early: \(reason).", offerRest: fault != 4)  // after a failed write the next one fails too
         }
         let peaks = capture.takePeaks()
         systemPeakEver = max(systemPeakEver, peaks.system)
+        if peaks.system > 0.008 { macHeard = Date() }  // the level `Convert` counts as voice
         micLevel = max(peaks.mic, micLevel * 0.85)
         systemLevel = max(peaks.system, systemLevel * 0.85)
         elapsed = Double(capture.framesKept.load(ordering: .relaxed)) / capture.sampleRate
@@ -568,7 +584,7 @@ final class Recorder {
         let frames = capture.framesKept.load(ordering: .relaxed)
         stalledTicks = !isPaused && frames == lastFrames ? stalledTicks + 1 : 0
         lastFrames = frames
-        if stalledTicks > 75 { return stop(reason: "Saved early: the audio stream stopped.") }  // 5 s
+        if stalledTicks > 75 { return stop(reason: "Saved early: the audio stream stopped.", offerRest: true) }  // 5 s
         // The raw file grows 6 bytes a frame (3 channels of 16 bit at the file rate). Saving needs `savingBytesPerSecond`
         // for every second recorded, out of the free space plus the space the capture set aside. When real free space
         // runs out the capture gets that space back and goes on (it also does so by itself when a write fails);
@@ -602,10 +618,8 @@ final class Recorder {
 
         ticks += 1
         if capture.micIsBluetooth, ticks % 75 == 0 {  // every 5 s
-            if capture.micStillNeeded {
-                bluetoothMicWasInUse = true
-            } else if bluetoothMicWasInUse {
-                stop(reason: "Saved: the call ended, so Kagu let go of the headset mic.")
+            if headset.look(inUse: capture.micStillNeeded, keep: keepGoing) {
+                stop(reason: "Saved: no app used the headset mic any more, so Kagu let go of it.", offerRest: true)
             }
         }
     }
