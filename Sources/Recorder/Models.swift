@@ -40,14 +40,6 @@ enum WhisperModel: String, CaseIterable, Identifiable {
     var url: URL { URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/\(rawValue)")! }
 
     var sizeText: String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
-
-    /// What the model needs while it runs, shown next to the choice.
-    var memoryText: String {
-        switch self {
-        case .largeV3: "Uses about 5 GB of memory while it runs."
-        case .turbo: "Uses about 1.5 GB of memory. Less accurate on Turkish."
-        }
-    }
 }
 
 /// Downloads, verifies and removes models in `~/Library/Application Support/Recorder/Models`.

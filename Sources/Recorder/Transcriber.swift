@@ -1,7 +1,6 @@
 import AppKit
 import Foundation
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Runs transcription jobs one at a time (the model needs several GB, so two never run together),
 /// keeps the settings, and knows the state of every recording that is being worked on.
@@ -255,14 +254,6 @@ final class Transcriber {
             resumed.insert(folder.standardizedFileURL)
             enqueueRecording(m4a: m4a, tracks: folder)
         }
-    }
-
-    /// File menu: pick any audio file and transcribe it.
-    func chooseFile() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.audio]
-        panel.message = "Choose an audio file to transcribe. The transcript is saved next to it."
-        if panel.runModal() == .OK, let url = panel.url { request(url) }
     }
 
     func dismissFinished(_ source: URL) { finishedElsewhere[source] = nil }
