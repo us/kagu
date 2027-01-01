@@ -178,6 +178,8 @@ enum Selftest {
         expect(library.renameFolder("Clients", to: "Customers") == "Customers" && has("Customers/Kept inside.m4a") && !has("Clients"), "a folder rename keeps its recordings")
         expect(told.contains("Clients/Kept inside.m4a > Customers/Kept inside.m4a"), "a summary in progress follows a folder rename: \(told)")
         touch("Customers/stray.wav")
+        let listed = ["Customers/Kept inside.m4a", "Customers/stray.wav", "Customers/deeper/x.m4a"].map { Library.lists(folder.appending(path: $0), in: folder) }
+        expect(listed == [true, false, false], "only a file the list shows is skipped by an import: \(listed)")
         let deleted = library.deleteFolder("Customers")
         expect(has("Kept inside.m4a") && has("Kept inside.md") && has(".Kept inside.tracks.m4a") && has("Kept inside.raw.caf"), "deleting a folder brings its recordings back with every part")
         expect(deleted.note != nil && has("Customers/stray.wav"), "a folder that still holds other files is kept, and the user is told")

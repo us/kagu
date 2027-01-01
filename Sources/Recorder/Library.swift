@@ -203,6 +203,14 @@ final class Library {
         return target
     }
 
+    /// Whether the list already shows this file as a recording. An mp3, or a file two folders down, is inside the
+    /// Recordings folder but not in the list.
+    nonisolated static func lists(_ url: URL, in folder: URL) -> Bool {
+        let places = [folder] + subfolders(of: folder).map { folder.appending(path: $0, directoryHint: .isDirectory) }
+        let parent = url.standardizedFileURL.deletingLastPathComponent().path
+        return url.pathExtension == "m4a" && places.contains { $0.standardizedFileURL.path == parent }
+    }
+
     /// A name for a file or a folder: no slash or colon, no leading dot, no ending of a recording's parts.
     nonisolated static func cleanName(_ name: String) -> String {
         var clean = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)

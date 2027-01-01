@@ -83,6 +83,9 @@ final class Transcriber {
     /// True when a finished recording should go straight into a transcript.
     var wantsTracks: Bool { enabled && models.state(model) == .installed && Whisper.binary != nil }
 
+    /// The model a recording waits for: Settings may have another one chosen since.
+    func awaited(_ source: URL) -> WhisperModel { waiting[source] ?? model }
+
     var isBusy: Bool { working || !queue.isEmpty || states.values.contains { !$0.isFailure } || summaries.isBusy }
 
     // MARK: - Asking for a transcript
