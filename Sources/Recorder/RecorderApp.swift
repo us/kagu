@@ -290,7 +290,7 @@ final class Recorder {
     @ObservationIgnored var onEarlyStop: (() -> Void)?
     /// When the Mac was last heard at the level of a voice, for the log line of a stop.
     @ObservationIgnored private var macHeard: Date?
-    private(set) var starting = false  // true while waiting for the mic permission answer
+    private(set) var starting = false  // true while waiting for the mic permission answer or trying a failed start again
     /// Set while an update installs: Kagu is about to quit, so nothing new starts.
     var updating = false
     private var idleWaiters: [() -> Void] = []
@@ -380,7 +380,7 @@ final class Recorder {
             n += 1
         }
         do {
-            let capture = try Capture(url: url)
+            let capture = try await trying { try Capture(url: url) }
             capture.onFault = { [weak self] reason in self?.stop(reason: "Saved early: \(reason).", offerRest: true) }
             self.capture = capture
             micName = capture.micName

@@ -135,6 +135,17 @@ func threeChannelFormat(sampleRate: Double) -> AVAudioFormat {
 
 // MARK: - Capture
 
+/// Core Audio can refuse a tap or a device it has only just made (a headset connecting, the audio server busy), and the
+/// same call works a moment later. So a start is tried `times` times before a call goes unrecorded.
+@MainActor
+func trying<T>(times: Int = 3, wait: Duration = .milliseconds(200), _ make: () throws -> T) async throws -> T {
+    for n in 1..<times {
+        do { return try make() } catch { log("start: try \(n) of \(times) failed: \(error.localizedDescription)") }
+        try await Task.sleep(for: wait)
+    }
+    return try make()
+}
+
 /// Records the mic plus everything the Mac plays into a 3 channel CAF (mic, system L, system R) at 16 kHz, the rate Whisper reads.
 /// One private aggregate device holds the mic (clock) and a global unmuted tap, so both sides
 /// arrive in the same IO callback and stay sample aligned.

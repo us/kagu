@@ -72,6 +72,19 @@ enum Selftest {
         offer.callStarted(sameCall: false)
         expect(offer.next(onMic: true, idle: true) == .call, "a new call is asked about as the first time")
 
+        // A start that fails at first
+        var starts = 0
+        func start(failing: Int) async -> Int? {
+            starts = 0
+            return try? await trying(wait: .zero) { starts += 1; if starts <= failing { throw RecorderError("busy") }; return starts }
+        }
+        var started = await start(failing: 2)
+        expect(started == 3, "a start that fails twice is tried a third time")
+        started = await start(failing: 0)
+        expect(started == 1 && starts == 1, "a start that works is not done again")
+        started = await start(failing: 9)
+        expect(started == nil && starts == 3, "a start that never works ends after three tries: \(starts)")
+
         // Download verification
         let probe = root.appending(path: "probe")
         let right = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
