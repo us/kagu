@@ -333,7 +333,7 @@ final class Recorder {
             self?.recoverLeftovers()
         }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.stop(reason: "Saved because the Mac went to sleep.") }
+            MainActor.assumeIsolated { self?.stop(reason: "Saved because the Mac went to sleep.", offerRest: true) }
         }
         // A save that failed on a full disk is kept as a leftover; switching back to Kagu after freeing space saves it.
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
