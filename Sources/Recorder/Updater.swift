@@ -2,13 +2,14 @@ import AppKit
 import Sparkle
 
 /// Sparkle, with one rule on top: an update installs only while Kagu has nothing to lose (no recording,
-/// save, recovery, starting recording or transcript in progress). A background update also waits until
-/// Kagu is not the app in front, so it never relaunches under the owner's hands.
+/// save, recovery, starting recording, transcript, import or model download in progress). A background update also
+/// waits until no call is on and Kagu is not the app in front, so it never relaunches under the owner's hands.
 @MainActor
 final class Updater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate {
     static var shared: Updater?
 
     private unowned let model: Recorder
+    private let inCall: () -> Bool
     private var controller: SPUStandardUpdaterController?
     /// Sparkle's go-ahead for an update that waits, and whether it waits for Kagu to leave the front too.
     private var pending: (install: () -> Void, quietly: Bool)?
@@ -18,8 +19,9 @@ final class Updater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate
 
     var updater: SPUUpdater? { controller?.updater }
 
-    init(model: Recorder) {
+    init(model: Recorder, inCall: @escaping () -> Bool) {
         self.model = model
+        self.inCall = inCall
         super.init()
         controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
     }
@@ -27,13 +29,13 @@ final class Updater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate
     func check() { controller?.checkForUpdates(nil) }
 
     private var busy: Bool {
-        model.state != .idle || model.isRecovering || model.starting || model.transcriber.isBusy
+        model.state != .idle || model.isRecovering || model.starting || model.transcriber.isBusy || model.isFetching
     }
 
     private func hold(_ install: @escaping () -> Void, quietly: Bool) {
         pending = (install, quietly)
         log("update: waiting until Kagu is free\(quietly ? " and in the background" : "")")
-        if !quietly { model.tell("The update installs once the recording and transcripts are done.", lasting: true) }  // the button was pressed: say why nothing happens
+        if !quietly { model.tell("The update installs once Kagu has finished its work.", lasting: true) }  // the button was pressed: say why nothing happens
         if timer == nil {
             let timer = Timer(timeInterval: 15, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tryInstall() } }
             RunLoop.main.add(timer, forMode: .common)
@@ -50,7 +52,7 @@ final class Updater: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate
             drop()
             return
         }
-        guard !busy, !(pending.quietly && NSApp.isActive) else { return }
+        guard !busy, !(pending.quietly && (NSApp.isActive || inCall())) else { return }
         drop()
         lock()
         pending.install()

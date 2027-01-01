@@ -99,7 +99,8 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
 
     private func tick() {
         guard UserDefaults.standard.object(forKey: "askToRecordCalls") as? Bool ?? true else {
-            if call != nil { call = nil; seenSince = nil; autoStop?.cancel(); remove(Self.startID, Self.endID) }
+            seenSince = nil
+            if call != nil { call = nil; autoStop?.cancel(); remove(Self.startID, Self.endID) }
             return
         }
         let users = micUsers().compactMap(Calls.app)
@@ -152,26 +153,32 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
 
     private func post(_ id: String, title: String, body: String) {
         // Asks once; later calls return the stored answer. Here, not at launch, so turning the switch on later also asks.
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in if !granted { log("calls: notifications not allowed") } }
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        content.sound = .default
-        content.categoryIdentifier = id
-        if let started = model.started { content.userInfo = ["started": started.timeIntervalSinceReferenceDate] }
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { error in log("calls: posted \(id)\(error.map { ", failed: \($0.localizedDescription)" } ?? "")") }
+        Self.deliver(id, title: title, body: body, category: id, started: model.started?.timeIntervalSinceReferenceDate)
+    }
+
+    /// Posts after the answer: a notice added while macOS still asks for the permission is refused, and a call is asked about once.
+    nonisolated private static func deliver(_ id: String, title: String, body: String, category: String = "", started: Double? = nil) {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { @Sendable granted, _ in
+            guard granted else {
+                log("notice \(id): notifications not allowed")
+                return
+            }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = .default
+            content.categoryIdentifier = category
+            if let started { content.userInfo = ["started": started] }
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { @Sendable error in log("notice \(id) posted\(error.map { ", failed: \($0.localizedDescription)" } ?? "")") }
+        }
     }
 
     /// Something that needs the owner while Kagu's windows are behind another app (a call in full screen):
     /// a recording that stopped by itself, a warning, an error. In front, the notice in the window is enough.
     static func alert(_ title: String, _ body: String) {
         guard Bundle.main.bundleIdentifier != nil, !NSApp.isActive else { return }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        content.sound = .default
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { error in log("notice posted: \(title)\(error.map { ", failed: \($0.localizedDescription)" } ?? "")") }
+        log("notice: \(title)")
+        deliver(UUID().uuidString, title: title, body: body)
     }
 
     private func remove(_ ids: String...) {
