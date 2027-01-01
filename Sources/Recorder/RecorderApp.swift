@@ -541,7 +541,7 @@ final class Recorder {
                 notify(urls.count == 1 ? "Importing \(urls[0].lastPathComponent)..." : "Importing \(urls.count) files...", expires: false, busy: true)
             }
             // A file already in the library (dragged in from Finder) stays one recording.
-            for url in urls where !url.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/") {
+            for url in urls where !Library.lists(url, in: folder) {
                 do { imported.append(try await Library.importAudio(url, into: directory)) } catch {
                     failed.append(url.lastPathComponent)
                     log("import failed for \(url.lastPathComponent): \(error)")

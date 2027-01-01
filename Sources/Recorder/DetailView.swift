@@ -692,7 +692,7 @@ private struct TranscribeControl: View {
                 progress(nil, transcriber.shouldPause() ? "Waiting for the recording to finish"
                          : transcriber.isBusyElsewhere(item.url) ? "Waiting for another transcript to finish" : "Preparing")
             case .downloadingModel:
-                if case .downloading(let value) = transcriber.models.state(transcriber.model) { progress(value, "Downloading the speech model \(Int(value * 100))%") } else { progress(nil, "Checking the speech model") }
+                if case .downloading(let value) = transcriber.models.state(transcriber.awaited(item.url)) { progress(value, "Downloading the speech model \(Int(value * 100))%") } else { progress(nil, "Checking the speech model") }
             case .running(let value):
                 progress(value > 0 ? value : nil, value > 0 ? "Transcribing \(Int(value * 100))%" : "Transcribing")
             case .failed(let text):

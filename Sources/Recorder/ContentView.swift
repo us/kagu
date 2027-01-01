@@ -892,6 +892,7 @@ private struct OutsideRow: View {
                         Label(text, systemImage: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor).font(.caption).foregroundStyle(.secondary)
                         Spacer()
                         Button("Try Again") { transcriber.request(url) }.controlSize(.small)
+                        Button { transcriber.cancel(url) } label: { Image(systemName: "xmark") }.buttonStyle(.plain).foregroundStyle(.secondary).frame(minWidth: 24, minHeight: 24).contentShape(Rectangle()).accessibilityLabel("Dismiss")
                     }
                 default:
                     HStack {
