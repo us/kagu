@@ -113,7 +113,8 @@ enum Tracks {
             stereo.frameLength = AVAudioFrameCount(n)
             try out.write(from: stereo)
         }
-        out.close()  // the encoder writes its last packets and the header on close
+        out.close()  // the encoder writes its last packets and the header on close, and says nothing when the disk is full
+        guard abs(try AVAudioFile(forReading: partial).length - left.length) <= 2048 else { throw RecorderError("The two sides were not saved whole.") }
         try? FileManager.default.removeItem(at: url)
         try FileManager.default.moveItem(at: partial, to: url)
         moved = true
@@ -139,7 +140,9 @@ enum Tracks {
         try them.finish()
     }
 
-    static let cache = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Caches/Recorder")
+    static let cache = CommandLine.arguments.contains("--selftest")
+        ? FileManager.default.temporaryDirectory.appending(path: "Recorder-selftest-cache")  // a check never sweeps the real one
+        : FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Caches/Recorder")
 
     /// Folder for the tracks of one recording; `stamp` is the date text in the recording's name.
     static func folder(stamp: String) -> URL { cache.appending(path: stamp) }

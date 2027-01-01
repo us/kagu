@@ -276,7 +276,7 @@ final class Transcriber {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try FileManager.default.copyItem(at: source, to: copy)
-            try await Task.detached { _ = try Convert.run(caf: copy, to: Convert.finalURL(for: copy), keepRaw: false, tracksFolder: tracks) }.value
+            try await Task.detached { _ = try Convert.run(caf: copy, to: Convert.finalURL(for: copy), keepRaw: false, needsSidecar: false, tracksFolder: tracks) }.value
             enqueue(Job(
                 source: source,
                 title: source.deletingPathExtension().lastPathComponent,
