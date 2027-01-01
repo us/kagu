@@ -16,8 +16,9 @@ enum Convert {
     /// cleaned mic and the system audio as two 16 kHz mono WAVs into `tracksFolder` (returned; it is
     /// removed again if the conversion fails) and a small hidden sidecar next to the m4a, so a transcript
     /// can be made later with the two sides apart. The caller deletes `tracksFolder` unless it transcribes now.
+    /// `needsSidecar`: without the sidecar nothing is saved and the CAF stays, for another try; else the m4a is saved without it.
     @discardableResult
-    static func run(caf: URL, to m4a: URL, keepRaw: Bool, cancelEcho: Bool = true, tracksFolder: URL) throws -> URL {
+    static func run(caf: URL, to m4a: URL, keepRaw: Bool, cancelEcho: Bool = true, needsSidecar: Bool = true, tracksFolder: URL) throws -> URL {
         let input = try AVAudioFile(forReading: caf, commonFormat: .pcmFormatFloat32, interleaved: false)
         let rate = input.processingFormat.sampleRate
         guard input.processingFormat.channelCount == 3 else { throw RecorderError("\(caf.lastPathComponent) is not a Kagu file.") }
@@ -167,5 +168,86 @@ enum Convert {
             let modified = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
             return $0.lastPathComponent.hasPrefix(".Recording ") && $0.pathExtension == "caf" && modified < Date(timeIntervalSinceNow: -10)
         }
+    }
+
+    /// Self check: a made-up recording (you in the first half, the Mac in the second) through the real save.
+    static func selfTest(in root: URL) -> [String] {
+        var failures: [String] = []
+        func expect(_ ok: Bool, _ what: String) { if !ok { failures.append(what) } }
+        let fm = FileManager.default
+        let folder = root.appending(path: "Convert")
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        func exists(_ url: URL) -> Bool { fm.fileExists(atPath: url.path) }
+        let frames = 320_000  // 20 s
+        /// Writes the made-up recording and hands back the file, still open as during a recording.
+        func record(_ url: URL) throws -> AVAudioFile {
+            let file = try Capture.rawFile(at: url)
+            let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(frames))!
+            buffer.frameLength = AVAudioFrameCount(frames)
+            let data = buffer.floatChannelData![0]  // interleaved
+            for i in 0..<frames {
+                let you = i < frames / 2
+                data[i * 3] = you ? 0.4 * sinf(Float(i) * 0.15) : 0
+                data[i * 3 + 1] = you ? 0 : 0.4 * sinf(Float(i) * 0.1)
+                data[i * 3 + 2] = data[i * 3 + 1]
+            }
+            try file.write(from: buffer)
+            return file
+        }
+        func save(_ caf: URL, to m4a: URL, needsSidecar: Bool = true) -> Error? {
+            do { try run(caf: caf, to: m4a, keepRaw: false, needsSidecar: needsSidecar, tracksFolder: folder.appending(path: "tracks-\(UUID().uuidString)")) } catch { return error }
+            return nil
+        }
+        func length(_ m4a: URL) -> Int { (try? AVAudioFile(forReading: m4a)).map { Int($0.length) } ?? -1 }
+
+        do {
+            let caf = folder.appending(path: ".Recording good.caf"), m4a = finalURL(for: caf)
+            try record(caf).close()
+            let error = save(caf, to: m4a)
+            expect(error == nil && abs(length(m4a) - frames) <= 2048, "a save keeps the whole length: \(length(m4a)) of \(frames), \(error.map { "\($0)" } ?? "no error")")
+            expect(!exists(caf), "the raw file goes once the recording is saved")
+            let back = folder.appending(path: "back")
+            try Tracks.splitSidecar(Library.sidecarURL(for: m4a), into: back)
+            let you = Waveform.peaks(in: try AVAudioFile(forReading: back.appending(path: "me.wav")), count: 4)
+            let them = Waveform.peaks(in: try AVAudioFile(forReading: back.appending(path: "them.wav")), count: 4)
+            expect(you[0] > 0.3 && you[3] < 0.1 && them[3] > 0.3 && them[0] < 0.1, "a save keeps each side in its own track: \(you) \(them)")
+
+            // 238 bytes: the m4a and its partial name fit in the 255 a name may have, the partial name of the sidecar does not.
+            let long = folder.appending(path: String(repeating: "x", count: 238) + ".m4a")
+            let source = folder.appending(path: ".Recording sidecar.caf")
+            try record(source).close()
+            expect(save(source, to: long) != nil && exists(source) && !exists(long), "a save that cannot keep the two sides apart keeps the raw file")
+            if !exists(source) { try record(source).close() }
+            expect(save(source, to: long, needsSidecar: false) == nil && !exists(source) && abs(length(long) - frames) <= 2048 && !exists(Library.sidecarURL(for: long)), "a recovery saves the recording without the two sides: \(length(long))")
+
+            let crashed = folder.appending(path: ".Recording crashed.caf"), open = folder.appending(path: "open.caf")
+            let writer = try record(open)
+            try fm.copyItem(at: open, to: crashed)
+            writer.close()
+            let problem = save(crashed, to: finalURL(for: crashed))
+            expect(problem == nil && abs(length(finalURL(for: crashed)) - frames) <= 2048, "a file a crash left open is saved whole: \(length(finalURL(for: crashed))) of \(frames), \(problem.map { "\($0)" } ?? "no error")")
+
+            let junk = folder.appending(path: ".Recording junk.caf"), stereo = folder.appending(path: ".Recording stereo.caf")
+            try Data("not audio".utf8).write(to: junk)
+            let two = AVAudioFormat(standardFormatWithSampleRate: Capture.fileRate, channels: 2)!
+            let silence = AVAudioPCMBuffer(pcmFormat: two, frameCapacity: 1600)!
+            silence.frameLength = 1600
+            let other = try AVAudioFile(forWriting: stereo, settings: two.settings)
+            try other.write(from: silence)
+            other.close()
+            for caf in [junk, stereo] { expect(save(caf, to: finalURL(for: caf)) != nil && exists(caf) && !exists(finalURL(for: caf)), "a file that is not a recording stays: \(caf.lastPathComponent)") }
+        } catch {
+            failures.append("save: \(error)")
+        }
+
+        let left = folder.appending(path: "left")
+        try? fm.createDirectory(at: left, withIntermediateDirectories: true)
+        for name in [".Recording old.caf", "Recording old.raw.caf", ".Recording old.caf.trying", ".Recording fresh.caf"] {
+            fm.createFile(atPath: left.appending(path: name).path, contents: Data("x".utf8), attributes: name.contains("fresh") ? nil : [.modificationDate: Date(timeIntervalSinceNow: -60)])
+        }
+        let found = leftovers(in: left).map(\.lastPathComponent)
+        expect(found == [".Recording old.caf"], "only a raw file nobody writes to is a leftover: \(found)")
+        expect(Tracks.cache.path.hasPrefix(fm.temporaryDirectory.path), "a check never cleans the real cache")
+        return failures
     }
 }

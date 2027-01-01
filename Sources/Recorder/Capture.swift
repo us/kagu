@@ -194,6 +194,17 @@ final class Capture: @unchecked Sendable {
 
     static let faultText = [1: "the audio devices changed while recording", 2: "the recording buffer overflowed", 3: "a gap in the audio stream was too long", 4: "writing to disk failed"]
 
+    /// The raw file a recording is written to: 3 channels of 16 bit at `fileRate`.
+    static func rawFile(at url: URL) throws -> AVAudioFile {
+        var settings = threeChannelFormat(sampleRate: fileRate).settings
+        settings[AVFormatIDKey] = kAudioFormatLinearPCM
+        settings[AVLinearPCMBitDepthKey] = 16
+        settings[AVLinearPCMIsFloatKey] = false
+        settings[AVLinearPCMIsBigEndianKey] = false
+        settings[AVLinearPCMIsNonInterleaved] = false
+        return try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: true)
+    }
+
     init(url: URL) throws {
         self.url = url
         mic = try chooseMic()
@@ -261,13 +272,7 @@ final class Capture: @unchecked Sendable {
 
             let format = threeChannelFormat(sampleRate: sampleRate)
             let fileFormat = threeChannelFormat(sampleRate: Self.fileRate)
-            var settings = fileFormat.settings
-            settings[AVFormatIDKey] = kAudioFormatLinearPCM
-            settings[AVLinearPCMBitDepthKey] = 16
-            settings[AVLinearPCMIsFloatKey] = false
-            settings[AVLinearPCMIsBigEndianKey] = false
-            settings[AVLinearPCMIsNonInterleaved] = false
-            file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: true)
+            file = try Self.rawFile(at: url)
             writeBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sampleRate))!
             converter = sampleRate == Self.fileRate ? nil : AVAudioConverter(from: format, to: fileFormat)
             fileBuffer = AVAudioPCMBuffer(pcmFormat: fileFormat, frameCapacity: AVAudioFrameCount(Self.fileRate) + 4096)!  // one ring read, one second at most
