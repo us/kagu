@@ -1,6 +1,6 @@
 # Kagu
 
-One record button for your Mac. Kagu records your microphone and everything the Mac plays (Meet, Discord, a video) into one file, then writes a transcript on this Mac with **You** and **Them** kept apart. What you hear does not change.
+One record button for your Mac. Kagu records your microphone and everything the Mac plays (Meet, Discord, a video) into one file, and can write a transcript on this Mac with **You** and **Them** kept apart, with a short summary on macOS 26. It notices when a call starts and asks whether to record it. No account, no cloud; what you hear does not change.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
@@ -10,12 +10,14 @@ One record button for your Mac. Kagu records your microphone and everything the 
 ## Install
 
 ```sh
-gh release download -R us/kagu -p Kagu.dmg -D /tmp --clobber && hdiutil attach -nobrowse -quiet /tmp/Kagu.dmg && ditto /Volumes/Kagu/Kagu.app /Applications/Kagu.app && hdiutil detach -quiet /Volumes/Kagu && open /Applications/Kagu.app
+curl -fL -o /tmp/Kagu.dmg https://github.com/us/kagu/releases/latest/download/Kagu.dmg && hdiutil attach -nobrowse -quiet /tmp/Kagu.dmg && ditto /Volumes/Kagu/Kagu.app /Applications/Kagu.app && hdiutil detach -quiet /Volumes/Kagu && open /Applications/Kagu.app
 ```
 
-Needs macOS 15. Kagu is signed but not notarized: the first open asks once (System Settings, Privacy & Security, Open Anyway). Move it to Applications before that first open, so updates can replace it.
+Or download [Kagu.dmg](https://github.com/us/kagu/releases/latest/download/Kagu.dmg) and drag Kagu to Applications before the first open, so updates can replace it. Kagu is signed but not notarized, so macOS may block that first open: then press Open Anyway in System Settings, Privacy & Security.
 
-Build from source: `./build.sh`. Everything else: [docs/leaflet.md](docs/leaflet.md).
+Needs an Apple silicon Mac with macOS 15 or newer. Summaries need macOS 26 with Apple Intelligence.
+
+Build from source: `IDENTITY="<your signing identity>" ./build.sh`. Everything else: [docs/leaflet.md](docs/leaflet.md).
 
 ## Updates
 
