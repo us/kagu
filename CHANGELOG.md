@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.2.8](https://github.com/us/kagu/compare/v0.2.7...v0.2.8) (2027-01-02)
+
+
+### Bug Fixes
+
+* **build:** ship the notices of SpeexDSP, Sparkle and Silero VAD ([6a6f040](https://github.com/us/kagu/commit/6a6f040dc445bcc09ab10e510f24be95b33b2efb))
+* **calls:** offer to record the rest of a call after sleep ([76188d3](https://github.com/us/kagu/commit/76188d35e167fe5bf9c8d50131ea97957a002579))
+* **calls:** record through a short headset gap and offer the rest ([7cd898d](https://github.com/us/kagu/commit/7cd898d9ef5393a9da2955630e27a9af5019a04b))
+* **calls:** save first, then read the audio processes for the log ([c35f5da](https://github.com/us/kagu/commit/c35f5da8839e4b32aa4c2d5d9397a81873367ae9))
+* **capture:** try a failed start again ([27bf0c2](https://github.com/us/kagu/commit/27bf0c285f9d62ff62e58158ff270af4997951ba))
+* import stray files, dismiss failed rows, show the right download ([7de6bb4](https://github.com/us/kagu/commit/7de6bb4f3fccc7ceac6f6bbb8a9b99cc64ae34ec))
+* keep downloads, imports and call questions from being lost ([b7c79ad](https://github.com/us/kagu/commit/b7c79ad4d6980710a572f5fd8e9da78b1909b7f1))
+* keep real words in other languages and follow folder renames ([beeef95](https://github.com/us/kagu/commit/beeef9595a7fd7fd4d1590c58a45a36dcaa1f85e))
+* keep recording a room when a later call ends ([106924e](https://github.com/us/kagu/commit/106924e3181894321f2de5c00c41ef196129fe14))
+* **save:** clear the error of an earlier try once its file is saved ([8328cd9](https://github.com/us/kagu/commit/8328cd962734684331f02237799bd625eab907d6))
+* **save:** keep the raw file when the two sides cannot be kept apart ([3235b9d](https://github.com/us/kagu/commit/3235b9d131efee29e4492310e5b04e56a4ccd24b))
+* **save:** try again only with room, and keep what was not read ([44be2f8](https://github.com/us/kagu/commit/44be2f8e82f09e9de88ff864db541b5d383c8df8))
+* say in Settings which recording goes on after a call ([62cdf8a](https://github.com/us/kagu/commit/62cdf8aca4784eff8acc295d28a955a77529d50a))
+
+
+### Performance Improvements
+
+* read transcripts without a regex on every line ([298bc10](https://github.com/us/kagu/commit/298bc10ff70abd1c458c88c9292544133da12a84))
+
 ## [0.2.7](https://github.com/us/kagu/compare/v0.2.6...v0.2.7) (2026-11-06)
 
 
