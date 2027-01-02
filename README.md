@@ -27,6 +27,8 @@ While it runs, Kagu checks for a new version every 6 hours, downloads it in the 
 
 Checks run locally, on a Mac. Once per clone: `git config core.hooksPath .githooks`, so that a commit touching the app builds it and runs the selftest. Before a merge or a release: `scripts/check.sh`.
 
+A commit made on Linux skips the Swift part, and the hook says so. The maintainer then runs `scripts/check.sh` on a Mac before the merge.
+
 ## Releases
 
 Versions come from Conventional Commits, through release-please run by hand. On `main`, this opens or updates the release PR:
