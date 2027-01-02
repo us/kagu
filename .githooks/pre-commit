@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Checks the syntax of staged shell scripts, and runs scripts/check.sh when the app changed. Silent when green.
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+
+app=
+while IFS= read -r -d '' file; do
+    case $file in
+        Sources/* | Package.swift | Package.resolved | scripts/check.sh) app=1 ;;
+    esac
+    case $file in
+        *.sh | .githooks/*)
+            git cat-file -e ":$file" 2>/dev/null || continue  # deleted
+            shell=sh
+            if git show ":$file" | head -n 1 | grep -q bash; then shell=bash; fi
+            git show ":$file" | "$shell" -n || { echo "pre-commit: syntax error in $file" >&2; exit 1; }
+            ;;
+    esac
+done < <(git diff --cached --name-only --no-renames -z)
+
+[ -n "$app" ] || exit 0
+if [ "$(uname)" != Darwin ]; then
+    echo "pre-commit: Swift check skipped (no macOS): run scripts/check.sh on a Mac before the merge" >&2
+    exit 0
+fi
+# Git's variables for this repository would reach the git commands SwiftPM runs in its dependencies.
+unset $(git rev-parse --local-env-vars)
+out=$(scripts/check.sh 2>&1) || { printf '%s\n' "$out" >&2; exit 1; }

@@ -23,9 +23,25 @@ Build from source: `IDENTITY="<your signing identity>" ./build.sh`. Everything e
 
 While it runs, Kagu checks for a new version every 6 hours, downloads it in the background and installs it once nothing is recording, transcribing, importing or downloading, no call is on and Kagu is not the app in front; quitting installs it too. Kagu > Check for Updates... checks now. Settings > General > Updates turns automatic installs off.
 
+## Checks
+
+Checks run locally, on a Mac. Once per clone: `git config core.hooksPath .githooks`, so that a commit touching the app builds it and runs the selftest. Before a merge or a release: `scripts/check.sh`.
+
 ## Releases
 
-Versions come from Conventional Commits: release-please keeps a release PR open on `main`; merging it tags `vX.Y.Z` and publishes the GitHub Release. Then, on the Mac that holds the signing certificate and the update key (`~/.config/kagu/sparkle_private_key`):
+Versions come from Conventional Commits, through release-please run by hand. On `main`, this opens or updates the release PR:
+
+```sh
+gh auth token | tr -d '\n' | bunx release-please@17.13.1 release-pr --repo-url=us/kagu --token=/dev/stdin
+```
+
+After that PR is merged, this tags `vX.Y.Z` and publishes the GitHub Release:
+
+```sh
+gh auth token | tr -d '\n' | bunx release-please@17.13.1 github-release --repo-url=us/kagu --token=/dev/stdin
+```
+
+Then, on the Mac that holds the signing certificate and the update key (`~/.config/kagu/sparkle_private_key`):
 
 ```sh
 git checkout vX.Y.Z && scripts/release.sh X.Y.Z
